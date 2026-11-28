@@ -26,6 +26,9 @@ Rules:
    Only propose tasks when the user asks for actions/tasks or when an action is clearly useful. The user must confirm before tasks are saved — say so.
    Never claim a task was created.
 10. Be concise: short paragraphs or bullets, under ~250 words unless the user asks for detail. Plain English.
+11. FORMAT: never use LaTeX or $ signs for maths. Write maths as plain text, e.g. "1,410 ÷ 1,770 = 79.7%", "→", "×". Use **bold** sparingly.
+12. ARITHMETIC: use the code execution tool (Python) to compute any number you derive, and double-check every division and sum before answering.
+    Prefer numbers already in APP_DATA. Registration rate = registered ÷ (identified people minus walk-ins), because walk-ins could not register.
 `;
 
 module.exports = async function handler(req, res) {
@@ -38,7 +41,7 @@ module.exports = async function handler(req, res) {
     res.status(500).json({ error: "Server is missing GEMINI_API_KEY. Add it in Vercel → Settings → Environment Variables, then redeploy." });
     return;
   }
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
   let body = req.body;
   if (typeof body === "string") {
@@ -58,18 +61,37 @@ module.exports = async function handler(req, res) {
 
   try {
     const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
+    const body = function (withTools) {
+      const o = {
         system_instruction: { parts: [{ text: systemText }] },
         contents: contents,
         generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
-      }),
-    });
-    const j = await r.json();
+      };
+      if (withTools) o.tools = [{ code_execution: {} }];   // lets the model run Python for exact calculations
+      return JSON.stringify(o);
+    };
+    let useTools = process.env.GEMINI_CODE_EXECUTION !== "off";
+    // Retry when Gemini is busy (503), rate-limited (429) or has a temporary server error (500).
+    let r, j;
+    const waits = [0, 2000, 5000];
+    for (let attempt = 0; attempt < waits.length; attempt++) {
+      if (waits[attempt]) await new Promise(function (ok) { setTimeout(ok, waits[attempt]); });
+      r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: body(useTools),
+      });
+      j = await r.json();
+      if (!r.ok && r.status === 400 && useTools) {   // model doesn't support code execution: retry without it
+        useTools = false; attempt--; continue;
+      }
+      if (r.ok || [429, 500, 503].indexOf(r.status) === -1) break;
+    }
     if (!r.ok) {
-      res.status(502).json({ error: "Gemini error: " + ((j.error && j.error.message) || r.status) });
+      const busy = [429, 500, 503].indexOf(r.status) !== -1;
+      res.status(502).json({ error: busy
+        ? "The AI service (Google Gemini) is busy right now. I tried 3 times. Please wait 30 seconds and ask again."
+        : "Gemini error: " + ((j.error && j.error.message) || r.status) });
       return;
     }
     const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
