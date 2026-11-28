@@ -175,7 +175,7 @@ To refresh the data from the Excel file: `python model/prep.py Attendee_Dataset.
 
 | Tool | Plan | Used for |
 |---|---|---|
-| Claude (Anthropic), claude.ai | _your plan_ | Helped write the app code, analysis scripts and slide drafts; I reviewed, directed and checked the numbers |
+| Claude (Anthropic), claude.ai | Pro plan | Helped write the app code, analysis scripts and slide drafts; I reviewed, directed and checked the numbers |
 | Python + pandas | Free | Data cleaning check and the Slide 1 model |
 | Chart.js 4.4.1 (MIT) | Free, bundled unmodified | Charts |
 | Google Gemini API via AI Studio | Free tier | AI analyst |
