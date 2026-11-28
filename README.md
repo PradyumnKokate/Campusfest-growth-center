@@ -2,7 +2,7 @@
 
 **Pradyumn Kokate, IIT Bombay** · Challenge A: Attendee Growth · City: Mumbai
 
-- **Live app:** _add your Vercel link here_
+- **Live app:** https://campusfest-growth-center-rust.vercel.app
 - **Slides:** `RISA_Growth_Slides_Pradyumn_Kokate.pdf` (3 slides)
 
 The Growth Center is a working dashboard, campaign and task manager, and an embedded AI analyst. Everything runs on the
@@ -143,7 +143,7 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
 ## 6. The AI analyst — how it works
 
 - The browser builds a JSON snapshot of the **current** app state (after edits, at the selected date): totals, targets in force, per-campaign metrics and health flags, daily totals, weekly spend and registrations per campaign, tasks, assumptions, data-quality counts, and a list of things **not** in the dataset.
-- `api/chat.js` (a Vercel serverless function) sends that snapshot plus strict rules to **Google Gemini** (`gemini-2.5-flash` by default). The API key stays on the server.
+- `api/chat.js` (a Vercel serverless function) sends that snapshot plus strict rules to **Google Gemini** (`gemini-3.8-flash`, set with the `GEMINI_MODEL` environment variable). If Gemini is busy, the function retries up to 3 times. The API key stays on the server.
 - Rules: answer only from the data, show calculations, label evidence vs assumptions, say "the data can't answer this" when it can't, respect the as-of date (no attendance before the event), and propose tasks in a structured block.
 - Task blocks show up as cards with **Add to tasks** / **Dismiss**. Nothing is saved without the user's click.
 - The last 12 messages are sent each time, so follow-up questions work.
@@ -164,7 +164,7 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
 1. Get a free Gemini API key at [Google AI Studio](https://aistudio.google.com).
 2. Put this folder in a GitHub repository.
 3. On [Vercel](https://vercel.com), **Add New → Project →** import the repository (framework preset: Other; no build command).
-4. In the project's **Settings → Environment Variables**, add `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`). Redeploy.
+4. In the project's **Settings → Environment Variables**, add `GEMINI_API_KEY` and `GEMINI_MODEL` = `gemini-3.8-flash`. Redeploy.
 
 Files: `public/` (static app: `index.html`, `app.js`, `metrics.js`, `styles.css`, `data.json`, bundled Chart.js), `api/chat.js` (serverless AI function), `model/` (Python scripts for the data conversion and the Slide 1 model).
 To refresh the data from the Excel file: `python model/prep.py Attendee_Dataset.xlsx public/data.json`.
