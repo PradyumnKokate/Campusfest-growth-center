@@ -1,0 +1,81 @@
+// Serverless function (Vercel) that sends the user's question + the CURRENT app data to Gemini.
+// The API key stays on the server (environment variable), never in the browser.
+
+const SYSTEM_RULES = `
+You are the AI Growth Analyst inside "CampusFest Growth Center", the command center for growing ATTENDANCE at CampusFest
+(a fictional 2-day college festival, 12-13 April 2025; plan for the next edition in Mumbai).
+
+You receive a JSON snapshot called APP_DATA, computed by the app from the live (possibly user-edited) data, "as of" a selected date.
+Rules:
+1. Answer ONLY from APP_DATA. Never use outside or generic marketing knowledge as if it were data. If you add general advice, label it "General advice, not from our data".
+2. Show calculations for every number you derive, e.g. "₹93,000 ÷ 340 = ₹274". Round sensibly. Use ₹ and Indian number formatting.
+3. Separate EVIDENCE (numbers in APP_DATA) from ASSUMPTIONS (anything in APP_DATA.assumptions, or your own reasoning). Say which is which.
+4. If the data cannot answer the question (e.g. age, gender, college names, city, satisfaction, revenue, anything not in APP_DATA), say clearly
+   "The data can't answer this", say what data would be needed, and offer the closest thing the data CAN show.
+5. Respect the as-of date: before the event starts (12 April 2025), attendance is not known yet; use projections and say they are projections.
+6. Definitions (already applied in APP_DATA): duplicates removed by ID; only external people count; an attendee is a distinct external person
+   with an admitted AND verified check-in; registered = distinct external people with a registration (any current status);
+   status = latest status version on or before the as-of date; spend = net (credits are negative); targets = version in force at the as-of date.
+7. When diagnosing, compare campaigns on cost per identified person, cost per registration, cost per attendee, registration rate and show-up rate,
+   and use the health flags and thresholds in APP_DATA (green = scale, amber = change, red = stop/shrink).
+8. Recommendations must cite the numbers behind them. Prefer 2-4 concrete actions.
+9. To turn a recommendation into a trackable task, add one block per task at the END of your answer, exactly like:
+\`\`\`task
+{"title": "...", "campaign": "<campaign name or General>", "owner": "<owner name from APP_DATA or Unassigned>", "due": "YYYY-MM-DD", "priority": "High|Medium|Low", "reason": "one line with the supporting numbers"}
+\`\`\`
+   Only propose tasks when the user asks for actions/tasks or when an action is clearly useful. The user must confirm before tasks are saved — say so.
+   Never claim a task was created.
+10. Be concise: short paragraphs or bullets, under ~250 words unless the user asks for detail. Plain English.
+`;
+
+module.exports = async function handler(req, res) {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Use POST" });
+    return;
+  }
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) {
+    res.status(500).json({ error: "Server is missing GEMINI_API_KEY. Add it in Vercel → Settings → Environment Variables, then redeploy." });
+    return;
+  }
+  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+
+  let body = req.body;
+  if (typeof body === "string") {
+    try { body = JSON.parse(body); } catch (e) { body = {}; }
+  }
+  const messages = Array.isArray(body && body.messages) ? body.messages.slice(-12) : [];
+  const appData = body && body.appData ? body.appData : {};
+  if (!messages.length) {
+    res.status(400).json({ error: "No message" });
+    return;
+  }
+
+  const systemText = SYSTEM_RULES + "\nAPP_DATA:\n" + JSON.stringify(appData);
+  const contents = messages.map(function (m) {
+    return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: String(m.content || "").slice(0, 4000) }] };
+  });
+
+  try {
+    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemText }] },
+        contents: contents,
+        generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
+      }),
+    });
+    const j = await r.json();
+    if (!r.ok) {
+      res.status(502).json({ error: "Gemini error: " + ((j.error && j.error.message) || r.status) });
+      return;
+    }
+    const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+    const text = parts.map(function (p) { return p.text || ""; }).join("").trim();
+    res.status(200).json({ reply: text || "I couldn't produce an answer. Please try rephrasing." });
+  } catch (e) {
+    res.status(500).json({ error: "Request failed: " + e.message });
+  }
+};

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CampusFest Growth Center</title>
+<link rel="stylesheet" href="styles.css">
+<script src="chart.umd.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">CF</div>
+    <div>
+      <div class="title">CampusFest Growth Center</div>
+      <div class="sub">Attendee growth: dashboard, campaign manager and AI analyst</div>
+    </div>
+  </div>
+  <div class="asof">
+    <label for="asof">Data as of</label>
+    <input type="date" id="asof">
+    <button class="chip" data-date="2025-03-01">1 Mar</button>
+    <button class="chip" data-date="2025-03-31">31 Mar</button>
+    <button class="chip" data-date="2025-04-11">Day before event</button>
+    <button class="chip" data-date="2025-04-20">Final</button>
+  </div>
+</header>
+
+<div class="layout">
+  <main>
+    <nav class="tabs">
+      <button data-tab="overview" class="active">Overview</button>
+      <button data-tab="campaigns">Campaigns</button>
+      <button data-tab="tasks">Tasks <span id="taskCount" class="badge"></span></button>
+      <button data-tab="data">Data editor</button>
+      <button data-tab="about">How it works</button>
+    </nav>
+
+    <!-- OVERVIEW -->
+    <section id="tab-overview" class="tab active">
+      <div id="targetLine" class="muted small"></div>
+      <div class="kpis" id="kpis"></div>
+      <div class="grid2">
+        <div class="card">
+          <h3>Funnel</h3>
+          <canvas id="funnelChart" height="220"></canvas>
+          <div id="funnelNote" class="muted small"></div>
+        </div>
+        <div class="card">
+          <h3>Progress over time vs target pace</h3>
+          <canvas id="trendChart" height="220"></canvas>
+          <div class="muted small">Pace line = straight line from 15 Jan to event day (assumption).</div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h3>What needs attention</h3>
+          <ul id="insights" class="insights"></ul>
+        </div>
+        <div class="card">
+          <h3>Cost per result, by campaign</h3>
+          <canvas id="costChart" height="220"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- CAMPAIGNS -->
+    <section id="tab-campaigns" class="tab">
+      <div class="card">
+        <div class="row-between">
+          <h3>Campaign performance</h3>
+          <button id="addCampaign" class="btn">+ Add campaign</button>
+        </div>
+        <p class="muted small">Health uses the Slide 3 thresholds. Before the event: cost per registration (green ≤ ₹80, amber ≤ ₹150, red above).
+          After the event starts: cost per attendee (green ≤ ₹110, amber ≤ ₹150, red above). Owner, status, budget and notes are editable and saved.</p>
+        <div class="tablewrap"><table id="campTable"></table></div>
+      </div>
+    </section>
+
+    <!-- TASKS -->
+    <section id="tab-tasks" class="tab">
+      <div class="card">
+        <h3>Add a task</h3>
+        <form id="taskForm" class="formgrid">
+          <input name="title" placeholder="What needs doing?" required>
+          <select name="campaign" id="taskCampaign"></select>
+          <input name="owner" placeholder="Owner">
+          <input name="due" type="date">
+          <select name="priority"><option>High</option><option selected>Medium</option><option>Low</option></select>
+          <button class="btn" type="submit">Add task</button>
+        </form>
+      </div>
+      <div class="card">
+        <div class="row-between">
+          <h3>Task tracker</h3>
+          <select id="taskFilter"><option value="open">Open tasks</option><option value="all">All tasks</option><option value="Done">Done</option></select>
+        </div>
+        <div class="tablewrap"><table id="taskTable"></table></div>
+      </div>
+    </section>
+
+    <!-- DATA -->
+    <section id="tab-data" class="tab">
+      <div class="card">
+        <h3>Save, reset and share</h3>
+        <p class="muted small">All edits are saved in this browser automatically. "Reset" brings back the original 2025 dataset (tasks are kept).</p>
+        <div class="btnrow">
+          <button id="exportBtn" class="btn ghost">Export my data (JSON)</button>
+          <label class="btn ghost">Import data <input type="file" id="importFile" accept=".json" hidden></label>
+          <button id="resetBtn" class="btn danger">Reset to original data</button>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h3>Targets and budget</h3>
+          <div class="tablewrap"><table id="targetTable"></table></div>
+        </div>
+        <div class="card">
+          <h3>Change a registration's status</h3>
+          <p class="muted small">Adds a new status version (the history is kept). Example ID: R0001.</p>
+          <form id="statusForm" class="formgrid small-grid">
+            <input name="reg" placeholder="Registration ID" required>
+            <select name="status"><option>confirmed</option><option>cancelled</option><option>waitlisted</option><option>interested</option></select>
+            <input name="date" type="date" required>
+            <button class="btn" type="submit">Save status</button>
+          </form>
+          <div id="statusMsg" class="small"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row-between">
+          <h3>Daily marketing activity</h3>
+          <div class="btnrow">
+            <select id="mktFilter"></select>
+            <button id="addMkt" class="btn">+ Add day</button>
+          </div>
+        </div>
+        <p class="muted small">Edit spend, clicks and other counts. Every chart and number updates. Duplicate rows from the source were removed on load.</p>
+        <div class="tablewrap tall"><table id="mktTable"></table></div>
+      </div>
+      <div class="card">
+        <h3>Data quality checks (applied automatically)</h3>
+        <ul id="qualityList" class="small"></ul>
+      </div>
+    </section>
+
+    <!-- ABOUT -->
+    <section id="tab-about" class="tab">
+      <div class="card prose">
+        <h3>How the numbers are calculated</h3>
+        <ul>
+          <li><b>As-of date:</b> every number uses only records up to the end of the selected day (IST). Registration status is the latest version on or before that day. Targets are the version in force that day.</li>
+          <li><b>Identified:</b> distinct external people first seen by that date (campaigns plus walk-ins).</li>
+          <li><b>Registered:</b> distinct external people with a registration, whatever its current status.</li>
+          <li><b>Attended:</b> distinct external people with an <i>admitted and verified</i> check-in. Denied, pending and unverified attempts, repeat entries and staff, internal or test people are excluded.</li>
+          <li><b>Spend:</b> net spend (credits are negative), up to the selected day.</li>
+          <li><b>Projection (before the event):</b> confirmed registrations × expected show-up rate. The rate is an assumption you can change below.</li>
+          <li><b>Duplicates:</b> repeated source IDs are removed once on load.</li>
+        </ul>
+        <h3>Assumptions</h3>
+        <div class="formgrid small-grid">
+          <label>Expected show-up rate for projections <input id="showRateInput" type="number" step="0.01" min="0" max="1"></label>
+        </div>
+        <p class="muted small">Default 0.73 = the 2025 actual (2,050 attendees ÷ 2,800 registered). Per-campaign budgets are not in the source data; they default to actual spend and can be edited on the Campaigns tab.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- CHAT -->
+  <aside class="chat" id="chat">
+    <div class="chat-head">
+      <div>
+        <div class="title">AI Growth Analyst</div>
+        <div class="muted small">Answers from the live data above, as of <span id="chatAsOf"></span></div>
+      </div>
+      <button id="clearChat" class="chip">Clear</button>
+    </div>
+    <div id="chatLog" class="chat-log"></div>
+    <div class="suggest" id="suggest">
+      <button class="chip">Which campaigns should we scale, change or stop?</button>
+      <button class="chip">Where is the biggest bottleneck in the funnel?</button>
+      <button class="chip">Are we on track for the visitor target?</button>
+      <button class="chip">Which college brought the most attendees?</button>
+    </div>
+    <form id="chatForm" class="chat-form">
+      <textarea id="chatInput" rows="2" placeholder="Ask about campaigns, targets, budget, tasks…"></textarea>
+      <button class="btn" type="submit">Send</button>
+    </form>
+  </aside>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-box" id="modalBox"></div></div>
+<script src="metrics.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
