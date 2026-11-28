@@ -161,7 +161,7 @@
     const fv = [t.identified, t.registered, t.confirmed, r.eventStarted ? t.attended : t.projectedAttendees];
     drawChart("funnelChart", {
       type: "bar",
-      data: { labels: fl, datasets: [{ data: fv, backgroundColor: ["#b9b2e6", "#8c80d6", "#6a5cc6", r.eventStarted ? "#1f9e74" : "#9fd8c4"] }] },
+      data: { labels: fl, datasets: [{ data: fv, backgroundColor: ["#3b82f6", "#7c3aed", "#f59e0b", r.eventStarted ? "#1f9e74" : "#86d3b5"] }] },
       options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
     });
     $("funnelNote").innerHTML = "Identified → registered: <b>" + pct(t.regRate) + "</b>. " +
@@ -175,10 +175,10 @@
     drawChart("trendChart", {
       type: "line",
       data: { labels: days.map((d) => d.date.slice(5)), datasets: [
-        { label: "Identified", data: days.map((d) => d.cumIdentified), borderColor: "#b9b2e6", pointRadius: 0, borderWidth: 2 },
-        { label: "Registered", data: days.map((d) => d.cumRegistered), borderColor: "#4b3fa8", pointRadius: 0, borderWidth: 2 },
+        { label: "Identified", data: days.map((d) => d.cumIdentified), borderColor: "#3b82f6", pointRadius: 0, borderWidth: 2 },
+        { label: "Registered", data: days.map((d) => d.cumRegistered), borderColor: "#7c3aed", pointRadius: 0, borderWidth: 2 },
         { label: "Attended", data: days.map((d) => d.cumAttended), borderColor: "#1f9e74", pointRadius: 0, borderWidth: 2 },
-        { label: "Registration pace", data: paceFor(g.registration_goal), borderColor: "#4b3fa8", borderDash: [5, 4], pointRadius: 0, borderWidth: 1 },
+        { label: "Registration pace", data: paceFor(g.registration_goal), borderColor: "#7c3aed", borderDash: [5, 4], pointRadius: 0, borderWidth: 1 },
         { label: "Visitor pace", data: paceFor(g.visitor_goal), borderColor: "#1f9e74", borderDash: [5, 4], pointRadius: 0, borderWidth: 1 },
       ] },
       options: { plugins: { legend: { labels: { boxWidth: 12, font: { size: 11 } } } }, scales: { x: { ticks: { maxTicksLimit: 8 } }, y: { beginAtZero: true } } },
