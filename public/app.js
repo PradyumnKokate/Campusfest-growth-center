@@ -438,8 +438,20 @@
       "Ask me to compare campaigns, find bottlenecks, check if we're on track, or turn a recommendation into tasks. I'll say so when the data can't answer.", false);
   }
 
+  function unlatex(text) {
+    // safety net: turn any LaTeX the model still writes into plain text
+    return text
+      .replace(/\\(?:mathbf|textbf)\{([^}]*)\}/g, "**$1**")
+      .replace(/\\(?:text|mathrm|operatorname)\{([^}]*)\}/g, "$1")
+      .replace(/\\rightarrow|\\to\b/g, "→").replace(/\\leftarrow/g, "←")
+      .replace(/\\div/g, "÷").replace(/\\times/g, "×").replace(/\\approx/g, "≈")
+      .replace(/\\le(q)?\b/g, "≤").replace(/\\ge(q)?\b/g, "≥").replace(/\\%/g, "%")
+      .replace(/\\,/g, ",").replace(/\\ /g, " ").replace(/\\_/g, "_")
+      .replace(/\$\$?([^$]+?)\$\$?/g, "$1");
+  }
+
   function md(text) {
-    const lines = esc(text).split("\n");
+    const lines = esc(unlatex(text)).split("\n");
     let html = "", inList = false;
     for (let line of lines) {
       line = line.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
