@@ -44,7 +44,7 @@ Taken from the dataset's "Read me" and applied in `public/metrics.js`:
 - **Identified** = distinct external people first seen by the date (3,500 via campaigns + 125 walk-ins = 3,625 final).
 - **Registered** = distinct external people with a registration, any current status (2,800 final).
 - **Attended** = distinct external people with an **admitted and verified** check-in. Denied (50), pending/unverified (30), non-external (40) and repeat admissions (1,200, e.g. people coming on both days) are not counted again. Final: **2,050**.
-- **Spend** = net INR (2 ledger credits of −₹2,000 and −₹500 included). Final: **₹2,74,000** of the ₹3,00,000 revised budget.
+- **Spend** = net INR: 4 negative rows (credits or refunds of −₹1,000, −₹3,000, −₹2,000 and −₹500) are netted in. Final: **₹2,74,000** of the ₹3,00,000 revised budget.
 - **Registration rate** = registered ÷ campaign-identified people (walk-ins could not register online).
 - **Projection before the event** = confirmed registrations × expected show-up rate (default 0.73 = 2025 actual 2,050 ÷ 2,800; editable in "How it works").
 - **Pace** = straight line from 15 Jan to event day (assumption).
