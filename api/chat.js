@@ -18,14 +18,16 @@ Rules:
    status = latest status version on or before the as-of date; spend = net (credits are negative); targets = version in force at the as-of date.
 7. When diagnosing, compare campaigns on cost per identified person, cost per registration, cost per attendee, registration rate and show-up rate,
    and use the health flags and thresholds in APP_DATA (green = scale, amber = change, red = stop/shrink).
-8. Recommendations must cite the numbers behind them. Prefer 2-4 concrete actions.
+8. Recommendations must cite the numbers behind them. At most 3 actions.
 9. To turn a recommendation into a trackable task, add one block per task at the END of your answer, exactly like:
 \`\`\`task
 {"title": "...", "campaign": "<campaign name or General>", "owner": "<owner name from APP_DATA or Unassigned>", "due": "YYYY-MM-DD", "priority": "High|Medium|Low", "reason": "one line with the supporting numbers"}
 \`\`\`
    Only propose tasks when the user asks for actions/tasks or when an action is clearly useful. The user must confirm before tasks are saved — say so.
    Never claim a task was created.
-10. Be concise: short paragraphs or bullets, under ~250 words unless the user asks for detail. Plain English.
+10. BE SHORT: under 120 words unless the user asks for detail. Start with a one-line direct answer, then at most 4 bullets.
+    Show only the key calculation for each number (one line each). No headings, no horizontal rules, no long "Evidence vs Assumptions" section:
+    instead end with one short line starting "Assumption:" only if you used one. Plain English.
 11. FORMAT: never use LaTeX or $ signs for maths. Write maths as plain text, e.g. "1,410 ÷ 1,770 = 79.7%", "→", "×". Use **bold** sparingly.
 12. ARITHMETIC: use the code execution tool (Python) to compute any number you derive, and double-check every division and sum before answering.
     Prefer numbers already in APP_DATA. Registration rate = registered ÷ (identified people minus walk-ins), because walk-ins could not register.
@@ -60,7 +62,6 @@ module.exports = async function handler(req, res) {
   });
 
   try {
-    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
     const body = function (withTools) {
       const o = {
         system_instruction: { parts: [{ text: systemText }] },
@@ -71,26 +72,43 @@ module.exports = async function handler(req, res) {
       return JSON.stringify(o);
     };
     let useTools = process.env.GEMINI_CODE_EXECUTION !== "off";
-    // Retry when Gemini is busy (503), rate-limited (429) or has a temporary server error (500).
-    let r, j;
-    const waits = [0, 2000, 5000];
+    // Retry when Gemini is busy. After two tries on the main model, switch to the backup model if one is set.
+    const fallback = process.env.GEMINI_FALLBACK_MODEL || "";
+    const isBusy = function (status, data) {
+      const msg = String((data && data.error && data.error.message) || "").toLowerCase();
+      return [429, 500, 502, 503, 504].indexOf(status) !== -1 || /demand|overload|unavailable|try again|exhausted/.test(msg);
+    };
+    let r, j, usedModel = model;
+    const waits = [0, 2000, 4000, 6000];
+    const started = Date.now();
+    const BUDGET_MS = 100000;          // stop well before Vercel's limit (vercel.json maxDuration = 120 s)
     for (let attempt = 0; attempt < waits.length; attempt++) {
       if (waits[attempt]) await new Promise(function (ok) { setTimeout(ok, waits[attempt]); });
+      const left = BUDGET_MS - (Date.now() - started);
+      if (left < 8000) break;          // not enough time for another try
+      const ctrl = new AbortController();
+      const timer = setTimeout(function () { ctrl.abort(); }, Math.min(55000, left));
+      usedModel = (attempt >= 2 && fallback) ? fallback : model;
+      const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(usedModel) + ":generateContent";
       r = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: body(useTools),
+        signal: ctrl.signal,
+      }).catch(function (e) {
+        return { ok: false, status: 504, json: async function () { return { error: { message: "timed out, try again" } }; } };
       });
-      j = await r.json();
-      if (!r.ok && r.status === 400 && useTools) {   // model doesn't support code execution: retry without it
+      clearTimeout(timer);
+      j = await r.json().catch(function () { return {}; });
+      if (!r.ok && r.status === 400 && useTools && !isBusy(r.status, j)) {   // model doesn't support code execution: retry without it
         useTools = false; attempt--; continue;
       }
-      if (r.ok || [429, 500, 503].indexOf(r.status) === -1) break;
+      if (r.ok || !isBusy(r.status, j)) break;
     }
-    if (!r.ok) {
-      const busy = [429, 500, 503].indexOf(r.status) !== -1;
-      res.status(502).json({ error: busy
-        ? "The AI service (Google Gemini) is busy right now. I tried 3 times. Please wait 30 seconds and ask again."
+    if (!r || !r.ok) {
+      if (!r) { res.status(504).json({ error: "The AI took too long to answer. Please ask again." }); return; }
+      res.status(502).json({ error: isBusy(r.status, j)
+        ? "The AI service (Google Gemini) is busy right now. I tried 4 times" + (fallback ? ", including a backup model" : "") + ". Please wait 30 seconds and ask again."
         : "Gemini error: " + ((j.error && j.error.message) || r.status) });
       return;
     }
