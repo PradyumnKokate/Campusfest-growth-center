@@ -192,8 +192,10 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
      updated_at timestamptz not null default now()
    );
    alter table app_state enable row level security;
+   grant usage on schema public to service_role;
+   grant select, insert, update, delete on table public.app_state to service_role;
    ```
-   (No policies are added, so only the server, using the service key, can read or write.) Then add `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` (the `service_role` key) to Vercel's environment variables and redeploy.
+   (No policies are added, so only the server, using the service key, can read or write. Newer Supabase projects also need the two grant lines; without them the app shows "Saved in this browser only".) Then add `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` (the secret key: `sb_secret_…`, or the legacy `service_role` key) to Vercel's environment variables and redeploy.
 
 Files: `public/` (static app: `index.html`, `app.js`, `metrics.js`, `styles.css`, `data.json`, bundled Chart.js), `api/chat.js` (serverless AI function), `api/state.js` (serverless save/load to Supabase), `model/` (Python scripts for the data conversion and the Slide 1 model).
 To refresh the data from the Excel file: `python model/prep.py Attendee_Dataset.xlsx public/data.json`.
