@@ -175,6 +175,7 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
 | Repeated questions on the free tier | Some requests failed with "high demand" / quota errors, and one long answer most likely hit the time limit (Safari showed a cryptic error) | Retries, a backup model, quota detection, a 100 s time budget, clear error messages, shorter answers, and a switch to Groq |
 | Changing spend, targets and a registration status in the Data editor | Every card, chart and campaign flag updates; reset restores the original | – |
 | Cloud saving: edit in one browser, open in a different browser | The edit appears in the second browser; a separate workspace starts fresh; with Supabase switched off the app falls back to browser saving | Moved from browser-only saving to Supabase |
+| Switched the AI analyst to Groq (GPT-OSS 120B) with a compact snapshot | College, bottleneck and scale/stop questions all answered correctly (e.g. 340 ÷ 680 = 50%, ₹93,000 ÷ 340 = ₹274), each within the free per-minute token limit | Snapshot cut from about 16,000 to 7,200 characters, replies capped, code tool off on Groq |
 
 ---
 
