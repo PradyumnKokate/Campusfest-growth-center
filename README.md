@@ -157,7 +157,7 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
 - **Exact arithmetic:** the model can run Python (Gemini code execution) to calculate figures, after testing showed one division slip.
 - **Rules:** answer only from the data, show the key calculation, say "the data can't answer this" when it can't, respect the as-of date (no attendance before the event), keep answers under about 120 words, and propose tasks in a structured block.
 - **Insight to action:** task blocks appear as cards with **Add to tasks** / **Dismiss**. Nothing is saved without the user's click.
-- **Reliability:** if Gemini is busy it retries (and switches to the backup model); if the free quota is used up it stops retrying and says so, quoting Google's reason. The whole request has a 100-second budget inside Vercel's 120-second limit, so the user always gets a clear message rather than a broken page.
+- **Reliability:** if Gemini is busy it retries (and switches to the backup model); if the free quota is used up it stops retrying and shows a plain message (technical details go only to the server logs, so no infrastructure details are shown to users). The whole request has a 100-second budget inside Vercel's 120-second limit, so the user always gets a clear message rather than a broken page.
 - The last 12 messages are sent each time, so follow-up questions work.
 
 ---
