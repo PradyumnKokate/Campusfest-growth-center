@@ -515,14 +515,17 @@
     if (!text) return;
     $("chatInput").value = "";
     addMsg("user", text, true);
-    const wait = document.createElement("div"); wait.className = "msg thinking"; wait.textContent = "Analysing the data…";
+    const wait = document.createElement("div"); wait.className = "msg thinking"; wait.textContent = "Analysing the data… (usually 10–40 seconds)";
     $("chatLog").appendChild(wait); $("chatLog").scrollTop = $("chatLog").scrollHeight;
     try {
       const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: chatHistory, appData: appData() }) });
-      const j = await r.json();
+      const raw = await r.text();
+      let j;
+      try { j = JSON.parse(raw); }
+      catch (e) { j = { error: r.status === 504 || /timeout|timed out/i.test(raw) ? "The AI took too long to answer (Google may be busy). Please ask again." : "The server sent an unexpected response (" + r.status + "). Please ask again." }; }
       wait.remove();
-      if (!r.ok) { const d = addMsg("assistant", "Sorry, the AI service returned an error: " + (j.error || r.status), false); d.classList.add("error"); chatHistory.pop(); return; }
+      if (!r.ok || !j.reply) { const d = addMsg("assistant", (j.error || "No answer came back. Please ask again."), false); d.classList.add("error"); chatHistory.pop(); return; }
       addMsg("assistant", j.reply, true);
     } catch (e) {
       wait.remove();
