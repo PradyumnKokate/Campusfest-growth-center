@@ -19,6 +19,7 @@
   const WS = (new URLSearchParams(location.search).get("workspace") || "main").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40) || "main";
   const LOCAL_KEY = WS === "main" ? STORE_KEY : STORE_KEY + ":" + WS;
   let cloud = false, saveTimer = null, pending = false, lastSync = null;
+  let dataUnlocked = false;   // Data editor starts locked on every visit
 
   function setSync(text, cls) {
     const el = $("syncStatus"); if (!el) return;
@@ -142,6 +143,7 @@
       e.target.reset();
     });
     $("taskFilter").addEventListener("change", renderTasks);
+    $("lockToggle").addEventListener("click", () => { dataUnlocked = !dataUnlocked; applyLock(); });
     $("mktFilter").addEventListener("change", renderMarketing);
     $("addMkt").addEventListener("click", () => {
       const camp = $("mktFilter").value !== "all" ? $("mktFilter").value : STATE.campaigns[0].id;
@@ -464,6 +466,18 @@
     ].map((s) => "<li>" + s + "</li>").join("");
   }
 
+  function applyLock() {
+    const box = $("dataEditable");
+    box.classList.toggle("locked", !dataUnlocked);
+    box.querySelectorAll("input, select, button").forEach((el) => { if (el.id !== "mktFilter") el.disabled = !dataUnlocked; });
+    $("lockToggle").textContent = dataUnlocked ? "Done editing" : "Edit data";
+    $("lockToggle").className = dataUnlocked ? "btn ghost" : "btn";
+    $("lockTitle").textContent = dataUnlocked ? "Editing: changes save automatically" : "Data is locked";
+    $("lockText").textContent = dataUnlocked
+      ? "Edit spend, targets or a registration's status. Click Done editing to lock it again."
+      : "Locked to prevent accidental changes. Unlock to edit spend, targets or a registration's status; every number updates as you edit.";
+  }
+
   function renderMarketing() {
     const f = $("mktFilter").value || "all";
     const rows = STATE.marketing.filter((m) => f === "all" || m.campaign === f).slice().sort((a, b) => a.date < b.date ? 1 : -1);
@@ -485,6 +499,7 @@
     $("mktTable").querySelectorAll("[data-delm]").forEach((el) => el.addEventListener("click", () => {
       STATE.marketing = STATE.marketing.filter((x) => x.id !== el.dataset.delm); save(); render();
     }));
+    applyLock();
   }
 
   // ---------- chat ----------
@@ -621,13 +636,13 @@
       const raw = await r.text();
       let j;
       try { j = JSON.parse(raw); }
-      catch (e) { j = { error: r.status === 504 || /timeout|timed out/i.test(raw) ? "The AI took too long to answer (Google may be busy). Please ask again." : "The server sent an unexpected response (" + r.status + "). Please ask again." }; }
+      catch (e) { j = { error: r.status === 504 || /timeout|timed out/i.test(raw) ? "The AI analyst took too long to answer. Please ask again." : "The server sent an unexpected response (" + r.status + "). Please ask again." }; }
       wait.remove();
       if (!r.ok || !j.reply) { const d = addMsg("assistant", (j.error || "No answer came back. Please ask again."), false); d.classList.add("error"); chatHistory.pop(); return; }
       addMsg("assistant", j.reply, true);
     } catch (e) {
       wait.remove();
-      const d = addMsg("assistant", "Couldn't reach the AI service (" + e.message + "). If you opened the file directly, the chat only works on the deployed site.", false);
+      const d = addMsg("assistant", "Couldn't reach the AI analyst. Please check your connection and try again.", false);
       d.classList.add("error"); chatHistory.pop();
     }
   }

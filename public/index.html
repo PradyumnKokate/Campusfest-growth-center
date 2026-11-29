@@ -100,16 +100,11 @@
 
     <!-- DATA -->
     <section id="tab-data" class="tab">
-      <div class="card">
-        <h3>Save, reset and share</h3>
-        <p class="muted small">Edits are saved automatically to the cloud (Supabase), so they are kept across browsers and devices; if the cloud is unreachable they are kept in this browser.
-          Add <code>?workspace=yourname</code> to the link for a separate copy. "Reset" brings back the original 2025 dataset for this workspace (tasks are kept).</p>
-        <div class="btnrow">
-          <button id="exportBtn" class="btn ghost">Export my data (JSON)</button>
-          <label class="btn ghost">Import data <input type="file" id="importFile" accept=".json" hidden></label>
-          <button id="resetBtn" class="btn danger">Reset to original data</button>
-        </div>
+      <div class="lockbar card">
+        <div><b id="lockTitle">Data is locked</b><div class="muted small" id="lockText">Locked to prevent accidental changes. Unlock to edit spend, targets or a registration's status; every number updates as you edit.</div></div>
+        <button id="lockToggle" class="btn">Edit data</button>
       </div>
+      <div id="dataEditable" class="locked">
       <div class="grid2">
         <div class="card">
           <h3>Targets and budget</h3>
@@ -138,9 +133,20 @@
         <p class="muted small">Edit spend, clicks and other counts. Every chart and number updates. Duplicate rows from the source were removed on load.</p>
         <div class="tablewrap tall"><table id="mktTable"></table></div>
       </div>
+      </div>
       <div class="card">
         <h3>Data quality checks (applied automatically)</h3>
         <ul id="qualityList" class="small"></ul>
+      </div>
+      <div class="card">
+        <h3>Save, reset and share</h3>
+        <p class="muted small">Edits are saved automatically, so they are kept across browsers and devices. Add <code>?workspace=yourname</code> to the link for a separate copy.
+          "Reset" brings back the original 2025 dataset for this copy (tasks are kept).</p>
+        <div class="btnrow">
+          <button id="exportBtn" class="btn ghost">Export my data (JSON)</button>
+          <label class="btn ghost">Import data <input type="file" id="importFile" accept=".json" hidden></label>
+          <button id="resetBtn" class="btn danger">Reset to original data</button>
+        </div>
       </div>
     </section>
 
