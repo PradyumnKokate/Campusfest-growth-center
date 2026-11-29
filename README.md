@@ -19,7 +19,7 @@ provided CampusFest 2025 attendee dataset, cleaned inside the app, and every num
 | **Support decisions**: scale / change / stop | Each campaign gets a Scale / Change / Stop-or-shrink recommendation from its thresholds, plus a **+ Task** button on every amber or red campaign that creates a pre-filled task (owner, due date, reason with the numbers) after you confirm. The AI analyst explains and ranks with numbers |
 | **Manage execution**: campaigns, tasks, owners, deadlines | Editable owner, status, budget and notes per campaign; add new (simulated) campaigns; task tracker with owner, due date, priority, status |
 | **Changes update analytics** | Edit daily spend and activity, targets, or a registration's status in the **Data editor**: every chart, KPI and AI answer recalculates instantly |
-| **Persistent changes** | Saved automatically in the browser (localStorage). Export / import as JSON. "Reset to original data" restores the source dataset |
+| **Persistent changes** | Saved automatically to a **Supabase** database through `api/state.js`, so edits and tasks survive reloads and are shared across browsers and devices. A label in the header shows "Saved to cloud". If the cloud is unreachable, the app keeps working and saves in the browser instead. `?workspace=name` in the link gives a separate copy. Export / import as JSON. "Reset to original data" restores the source dataset |
 | **AI analyst** | Slide-out panel (arrow tab on the right edge; closed by default). Reads the live app data on every question, shows calculations, separates evidence from assumptions, says when the data can't answer, and proposes tasks that are saved **only after you click "Add to tasks"** |
 
 ### Demonstrated workflow (insight → action)
@@ -174,6 +174,7 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
 | Suggested task → **Add to tasks** | Saved in Tasks as "AI analyst (confirmed)" | Added the **+ Task** button so the same flow works without AI |
 | Repeated questions on the free tier | Some requests failed with "high demand" / quota errors, and one long answer most likely hit the time limit (Safari showed a cryptic error) | Retries, a backup model, quota detection, a 100 s time budget, clear error messages and shorter answers |
 | Changing spend, targets and a registration status in the Data editor | Every card, chart and campaign flag updates; reset restores the original | – |
+| Cloud saving: edit in one browser, open in a different browser | The edit appears in the second browser; a separate workspace starts fresh; with Supabase switched off the app falls back to browser saving | Moved from browser-only saving to Supabase |
 
 ---
 
@@ -182,9 +183,19 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
 1. Get a free Gemini API key at [Google AI Studio](https://aistudio.google.com).
 2. Put this folder in a GitHub repository.
 3. On [Vercel](https://vercel.com), **Add New → Project →** import the repository (framework preset: Other; no build command).
-4. In the project's **Settings → Environment Variables**, add `GEMINI_API_KEY`, `GEMINI_MODEL` = `gemini-3.8-flash` and `GEMINI_FALLBACK_MODEL` = `gemini-4-hydrogen`. Redeploy.
+4. In the project's **Settings → Environment Variables**, add `GEMINI_API_KEY`, `GEMINI_MODEL` = `gemini-3.8-flash` and `GEMINI_FALLBACK_MODEL` = `gemini-4-hydrogen`.
+5. For cloud saving, create a free [Supabase](https://supabase.com) project and run this in its SQL editor:
+   ```sql
+   create table if not exists app_state (
+     workspace text primary key,
+     state jsonb not null,
+     updated_at timestamptz not null default now()
+   );
+   alter table app_state enable row level security;
+   ```
+   (No policies are added, so only the server, using the service key, can read or write.) Then add `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` (the `service_role` key) to Vercel's environment variables and redeploy.
 
-Files: `public/` (static app: `index.html`, `app.js`, `metrics.js`, `styles.css`, `data.json`, bundled Chart.js), `api/chat.js` (serverless AI function), `model/` (Python scripts for the data conversion and the Slide 1 model).
+Files: `public/` (static app: `index.html`, `app.js`, `metrics.js`, `styles.css`, `data.json`, bundled Chart.js), `api/chat.js` (serverless AI function), `api/state.js` (serverless save/load to Supabase), `model/` (Python scripts for the data conversion and the Slide 1 model).
 To refresh the data from the Excel file: `python model/prep.py Attendee_Dataset.xlsx public/data.json`.
 
 ---
@@ -193,11 +204,12 @@ To refresh the data from the Excel file: `python model/prep.py Attendee_Dataset.
 
 | Tool | Plan | Used for |
 |---|---|---|
-| Claude (Anthropic), claude.ai | Pro Plan | Helped write the app code, analysis scripts and slide drafts; I reviewed, directed and checked the numbers |
+| Claude (Anthropic), claude.ai | Pro | Helped write the app code, analysis scripts and slide drafts; I reviewed, directed and checked the numbers |
 | Python + pandas | Free | Data cleaning check and the Slide 1 model |
 | Chart.js 4.4.1 (MIT) | Free, bundled unmodified | Charts |
 | Google Gemini API via AI Studio | Free tier | AI analyst |
-| Vercel | Free (Hobby) | Hosting and the serverless function |
+| Vercel | Free (Hobby) | Hosting and the serverless functions |
+| Supabase | Free | Database for saved edits and tasks |
 | GitHub | Free | Code hosting |
 
 No templates were reused; the app is plain HTML, CSS and JavaScript.
@@ -206,7 +218,7 @@ No templates were reused; the app is plain HTML, CSS and JavaScript.
 
 ## 10. Known limitations
 
-- **Saved per browser**: edits and tasks live in the browser's local storage, not a shared database. A reviewer sees their own copy, starting from the original data. Use Export / Import to move data. Next step: Supabase for shared, multi-user storage.
+- **One shared copy per workspace**: everyone using the same link edits the same data, and the last save wins (no live merging of simultaneous edits). Use `?workspace=yourname` for a private copy, or "Reset to original data" to start over. The app re-reads the cloud copy when you return to the tab.
 - **Per-campaign budgets are not in the source data**: they default to actual 2025 spend and are editable.
 - **New campaigns are simulated**: you can add spend and activity for them, but they have no person-level records, so they show no identified people, registrations or attendees.
 - **Projection is simple**: confirmed registrations × one show-up rate. It doesn't model registrations still to come.
