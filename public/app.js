@@ -207,9 +207,9 @@
       type: "bar",
       data: { labels: sorted.map((c) => c.name), datasets: [{ label: r.eventStarted ? "₹ per attendee" : "₹ per registration",
         data: sorted.map((c) => c[metric] ? Math.round(c[metric]) : 0), backgroundColor: sorted.map((c) => ({ green: "#16a34a", amber: "#eab308", red: "#dc2626" }[c.health] || "#94a3b8")), borderRadius: 5, maxBarThickness: 22 }] },
-        options: { indexAxis: "y", plugins: { legend: { display: false },
-          tooltip: { displayColors: false, callbacks: { label: (ctx) => "₹" + ctx.parsed.x.toLocaleString("en-IN") + (r.eventStarted ? " per attendee" : " per registration") } } },
-          scales: { x: { beginAtZero: true, ticks: { callback: (v) => "₹" + v } }, y: { grid: { display: false } } } },
+      options: { indexAxis: "y", plugins: { legend: { display: false },
+        tooltip: { displayColors: false, callbacks: { label: (ctx) => "₹" + ctx.parsed.x.toLocaleString("en-IN") + (r.eventStarted ? " per attendee" : " per registration") } } },
+        scales: { x: { beginAtZero: true, ticks: { callback: (v) => "₹" + v } }, y: { grid: { display: false } } } },
     });
 
     $("costTitle").textContent = r.eventStarted ? "Cost per attendee, by campaign" : "Cost per registration, by campaign";
@@ -244,17 +244,44 @@
     charts[id] = new Chart($(id), cfg);
   }
 
+  // ---------- insight → action (works without the AI) ----------
+  function suggestTask(c) {
+    const r = RESULT;
+    const metric = c.healthMetric === "cost per attendee" ? "per attendee" : "per registration";
+    const cost = inr(c.healthValue) + " " + metric;
+    const due = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    let title, priority, reason;
+    if (c.health === "red") {
+      title = "Pause or shrink " + c.name + " and move its budget to the cheapest channels";
+      priority = "High";
+      reason = cost + " is above the ₹150 stop line" + (c.showRate != null ? "; show-up " + pct(c.showRate) : "") + ". Data as of " + r.asOf + ".";
+    } else {
+      title = "Fix " + c.name + (c.bottleneck ? " at " + c.bottleneck : "") + " to bring cost under the green line";
+      priority = "Medium";
+      reason = cost + " is in the amber band (₹" + (r.eventStarted ? "110" : "80") + "–150)" + (c.bottleneck ? "; weakest stage " + c.bottleneck : "") + ". Data as of " + r.asOf + ".";
+    }
+    return { title: title, campaign: c.name, owner: c.owner || "Unassigned", due: due, priority: priority, source: "Dashboard flag (confirmed)", reason: reason };
+  }
+  function actionCell(c) {
+    if (c.health !== "red" && c.health !== "amber") return "<span class='muted small'>–</span>";
+    const t = suggestTask(c);
+    const exists = STATE.tasks.some((x) => x.title === t.title && x.status !== "Done");
+    if (exists) return "<span class='small green'>✓ Task open</span>";
+    return "<button class='btn small' data-mktask='" + c.id + "'>+ Task</button>";
+  }
+
   // ---------- campaigns ----------
   function renderCampaigns() {
     const r = RESULT;
     const statuses = ["Planned", "Active", "Scaling", "Paused", "Stopped"];
-    let h = "<tr><th>Campaign</th><th>Health</th><th>Owner</th><th>Status</th><th class='num'>Budget (₹)</th><th class='num'>Spend</th><th class='num'>Used</th>" +
+    let h = "<tr><th>Campaign</th><th>Health</th><th>Action</th><th>Owner</th><th>Status</th><th class='num'>Budget (₹)</th><th class='num'>Spend</th><th class='num'>Used</th>" +
       "<th class='num'>Identified</th><th class='num'>Registered</th><th class='num'>Reg. rate</th><th class='num'>Confirmed</th>" +
       "<th class='num'>" + (r.eventStarted ? "Attended" : "Projected") + "</th><th class='num'>Show-up</th>" +
       "<th class='num'>₹ / identified</th><th class='num'>₹ / registration</th><th class='num'>₹ / attendee</th><th>Bottleneck</th><th>Notes</th><th></th></tr>";
     for (const c of r.campaigns) {
       h += "<tr><td><b>" + esc(c.name) + "</b><div class='small muted'>" + esc(c.channel) + (c.simulated ? " (new, simulated)" : "") + "</div></td>" +
         "<td><span class='pill " + c.health + "'>" + c.recommendation + "</span><div class='small muted'>" + (c.healthValue != null ? inr(c.healthValue) + (c.healthMetric === "cost per attendee" ? " / attendee" : " / reg.") : "") + "</div></td>" +
+        "<td>" + actionCell(c) + "</td>" +
         "<td><input data-c='" + c.id + "' data-f='owner' value='" + esc(c.owner) + "'></td>" +
         "<td><select data-c='" + c.id + "' data-f='status'>" + statuses.map((s) => "<option" + (s === c.status ? " selected" : "") + ">" + s + "</option>").join("") + "</select></td>" +
         "<td><input class='num' type='number' data-c='" + c.id + "' data-f='budget' value='" + c.budget + "'></td>" +
@@ -268,7 +295,7 @@
         "<td>" + (c.simulated ? "<button class='btn small danger' data-del='" + c.id + "'>Delete</button>" : "") + "</td></tr>";
     }
     const t = r.totals;
-    h += "<tr><td><b>Total</b></td><td></td><td></td><td></td><td class='num'>" + inr(STATE.campaigns.reduce((s, c) => s + Number(c.budget || 0), 0)) + "</td><td class='num'><b>" + inr(t.spend) + "</b></td><td></td>" +
+    h += "<tr><td><b>Total</b></td><td></td><td></td><td></td><td></td><td class='num'>" + inr(STATE.campaigns.reduce((s, c) => s + Number(c.budget || 0), 0)) + "</td><td class='num'><b>" + inr(t.spend) + "</b></td><td></td>" +
       "<td class='num'><b>" + num(t.identified - t.walkinIdentified) + "</b></td><td class='num'><b>" + num(t.registered) + "</b></td><td></td><td class='num'><b>" + num(t.confirmed) + "</b></td>" +
       "<td class='num'><b>" + num(r.eventStarted ? t.attended - t.walkinAttended : t.projectedAttendees) + "</b></td><td></td><td></td><td class='num'>" + inr(t.costPerRegistration) + "</td><td class='num'>" + inr(t.costPerAttendee) + "</td><td colspan='3' class='small muted'>Campaign totals exclude " + num(t.walkinAttended) + " walk-in attendees</td></tr>";
     $("campTable").innerHTML = h;
@@ -276,6 +303,12 @@
       const c = STATE.campaigns.find((x) => x.id === el.dataset.c);
       c[el.dataset.f] = el.dataset.f === "budget" ? Number(el.value) || 0 : el.value;
       save(); render();
+    }));
+    $("campTable").querySelectorAll("[data-mktask]").forEach((el) => el.addEventListener("click", () => {
+      const c = RESULT.campaigns.find((x) => x.id === el.dataset.mktask);
+      const t = suggestTask(c);
+      if (!confirm("Add this task?\n\n" + t.title + "\nOwner: " + t.owner + ", due " + t.due + "\n\nWhy: " + t.reason)) return;
+      addTask(t);
     }));
     $("campTable").querySelectorAll("[data-del]").forEach((el) => el.addEventListener("click", () => {
       if (!confirm("Delete this campaign and its marketing rows?")) return;
