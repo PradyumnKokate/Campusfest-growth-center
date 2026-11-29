@@ -120,7 +120,7 @@ attendees      = registrations × show-up rate
 **Stretch** (higher ceilings for college/referral/ambassador channels, show-up lifts, creators cut, paid ₹36.2k): **≈3,494** attendees (4,600 reached, 3,940 registered, 200 walk-ins).
 Cost per attendee: ₹134 (2025) → ₹112 (base) → ₹83 (stretch).
 
-**Range (if the stretch only half works):** 30 extra colleges instead of 60 (about half of the +626) and no show-up lift (−216): 3,494 − 313 − 216 ≈ **3,000** attendees. So the realistic outcomes are about 2,600 (base), about 3,000 (half the stretch) and about 3,500 (full stretch).
+**Range (if the stretch only half works):** half the college-network gain (+313 instead of +626) and no show-up lift (−216): 3,494 − 313 − 216 ≈ **3,000** attendees. So the realistic outcomes are about 2,600 (base), about 3,000 (half the stretch) and about 3,500 (full stretch).
 
 **Bet contributions (Slide 2)**, adding one change at a time from base to stretch:
 college network +626, show-up nudges +216, referral rewards +191, organic +51, paid shrink and creator cut −256, extra walk-ins +75 → total +903 (2,590 → ≈3,494).
