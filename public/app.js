@@ -504,58 +504,67 @@
 
   // ---------- chat ----------
   function weekly() {
-    // spend and new registrations per week per campaign, up to the as-of date
+    // compact table: one row per week, one column per campaign (registrations and spend)
     const wk = (d) => { const x = new Date(d.slice(0, 10) + "T00:00:00Z"); const day = (x.getUTCDay() + 6) % 7; x.setUTCDate(x.getUTCDate() - day); return x.toISOString().slice(0, 10); };
-    const out = {};
-    const names = {}; STATE.campaigns.forEach((c) => names[c.id] = c.name);
+    const ids = STATE.campaigns.map((c) => c.id);
+    const reg = {}, spend = {};
+    const row = (o, k) => (o[k] = o[k] || ids.map(() => 0));
     for (const m of STATE.marketing) {
-      if (m.date > asOf || !names[m.campaign]) continue;
-      const k = wk(m.date); out[k] = out[k] || {}; const e = out[k][names[m.campaign]] = out[k][names[m.campaign]] || { spend: 0, registrations: 0 };
-      e.spend += m.spend;
+      const i = ids.indexOf(m.campaign);
+      if (m.date > asOf || i < 0) continue;
+      row(spend, wk(m.date))[i] += m.spend;
     }
     const seen = new Set();
     for (const r of BASE.registrations) {
-      if (r[3] > asOf + " 23:59:59" || BASE.personType[r[1]] !== "external" || seen.has(r[1]) || !names[r[2]]) continue;
+      const i = ids.indexOf(r[2]);
+      if (r[3] > asOf + " 23:59:59" || BASE.personType[r[1]] !== "external" || seen.has(r[1]) || i < 0) continue;
       seen.add(r[1]);
-      const k = wk(r[3]); out[k] = out[k] || {}; const e = out[k][names[r[2]]] = out[k][names[r[2]]] || { spend: 0, registrations: 0 };
-      e.registrations++;
+      row(reg, wk(r[3]))[i]++;
     }
-    return Object.keys(out).sort().map((k) => ({ week_starting: k, by_campaign: out[k] }));
+    const weeks = Object.keys(Object.assign({}, reg, spend)).sort();
+    return {
+      columns: ["week_start"].concat(STATE.campaigns.map((c) => c.name)),
+      new_registrations: weeks.map((w) => [w].concat(reg[w] || ids.map(() => 0))),
+      spend_inr: weeks.map((w) => [w].concat(spend[w] || ids.map(() => 0))),
+    };
   }
 
   function appData() {
+    // Kept compact on purpose: some AI providers have small per-minute token limits.
     const r = RESULT;
     const round = (x, d) => x == null ? null : Number(x.toFixed(d == null ? 0 : d));
+    const cols = ["name", "owner", "status", "budget_inr", "spend_inr", "identified", "registered", "confirmed", "cancelled", "waitlisted",
+      "attended", "projected_attendees", "registration_rate", "show_up_rate", "cost_per_identified", "cost_per_registration", "cost_per_attendee",
+      "opt_outs", "health", "recommendation", "bottleneck", "notes"];
     return {
       as_of_date: r.asOf,
       event: { name: RAW.event.name, dates: "12-13 April 2025", started_by_as_of_date: r.eventStarted, data_covers: RAW.event.history_start + " to " + RAW.event.history_end },
-      targets_in_force: r.target,
-      all_target_versions: STATE.targets,
+      targets_in_force: { version: r.target.version, from: r.target.effective_at.slice(0, 10), identified_goal: r.target.identified_goal,
+        registration_goal: r.target.registration_goal, visitor_goal: r.target.visitor_goal, budget_inr: r.target.budget },
+      other_target_versions: STATE.targets.filter((t) => t !== r.target).map((t) => ({ version: t.version, from: t.effective_at.slice(0, 10),
+        identified_goal: t.identified_goal, registration_goal: t.registration_goal, visitor_goal: t.visitor_goal, budget_inr: t.budget })),
       totals: Object.fromEntries(Object.entries(r.totals).map((e) => [e[0], typeof e[1] === "number" ? round(e[1], e[1] < 1 && e[1] > 0 ? 3 : 0) : e[1]])),
       progress_vs_goal: Object.fromEntries(Object.entries(r.progress).map((e) => [e[0], round(e[1], 3)])),
-      progress_note: "expectedByPace = share of time elapsed from 15 Jan to event day (straight-line pace, an assumption)",
-      campaigns: r.campaigns.map((c) => ({
-        name: c.name, id: c.id, channel: c.channel, owner: c.owner, status: c.status, budget_inr: c.budget,
-        budget_note: "per-campaign budget is not in source data; default = actual spend; may have been edited",
-        simulated_new_campaign: c.simulated, spend_inr: c.spend, impressions: c.impressions, clicks: c.clicks,
-        landing_sessions: c.sessions, anonymous_registration_starts: c.regStarts,
-        identified_people: c.identified, registered_people: c.registered, current_status: { confirmed: c.confirmed, waitlisted: c.waitlisted, cancelled: c.cancelled, interested: c.interested },
-        attended: c.attended, projected_attendees_if_before_event: r.eventStarted ? null : c.projectedAttendees,
-        registration_rate: round(c.regRate, 3), show_up_rate: round(c.showRate, 3),
-        cost_per_identified: round(c.costPerIdentified), cost_per_registration: round(c.costPerRegistration), cost_per_attendee: round(c.costPerAttendee),
-        opt_outs: c.optOuts, email_opens: c.emailOpens, brochure_downloads: c.brochure,
-        health_flag: c.health, health_based_on: c.healthMetric, health_value: round(c.healthValue), recommendation: c.recommendation, bottleneck_stage: c.bottleneck, notes: c.notes,
-      })),
-      thresholds: { before_event: "cost per registration: green <= 80, amber <= 150, red > 150", after_event_start: "cost per attendee: green <= 110, amber <= 150, red > 150", meaning: "green = scale, amber = change, red = stop or shrink" },
-      daily_totals: r.days.filter((d) => d.spend || d.newIdentified || d.newRegistered || d.newAttended).map((d) => [d.date, d.spend, d.newIdentified, d.newRegistered, d.newAttended]),
-      daily_totals_columns: ["date", "net spend", "new identified people", "new registered people", "new verified attendees"],
+      campaign_columns: cols,
+      campaigns: r.campaigns.map((c) => [c.name + (c.simulated ? " (new, simulated)" : ""), c.owner, c.status, c.budget, c.spend, c.identified, c.registered,
+        c.confirmed, c.cancelled, c.waitlisted, c.attended, r.eventStarted ? null : c.projectedAttendees, round(c.regRate, 3), round(c.showRate, 3),
+        round(c.costPerIdentified), round(c.costPerRegistration), round(c.costPerAttendee), c.optOuts, c.health + " (" + c.healthMetric + " " + round(c.healthValue) + ")",
+        c.recommendation, c.bottleneck, c.notes || null]),
+      notes: {
+        thresholds: "before event: cost per registration green <=80, amber <=150, red >150; after event start: cost per attendee green <=110, amber <=150, red >150; green=scale, amber=change, red=stop or shrink",
+        budgets: "per-campaign budgets are not in the source data; default = actual 2025 spend; may have been edited",
+        pace: "expectedByPace = share of time from 15 Jan to event day (straight-line, an assumption)",
+        projection: "before the event, projected attendees = confirmed x expected show-up rate " + STATE.assumptions.showRate + " (assumption)",
+        walk_ins: "identified and attended totals include walk-ins; campaign rows exclude them",
+      },
+      daily_columns: ["date", "net_spend", "new_identified", "new_registered", "new_attended"],
+      daily: r.days.filter((d) => d.spend || d.newIdentified || d.newRegistered || d.newAttended).map((d) => [d.date.slice(5), d.spend, d.newIdentified, d.newRegistered, d.newAttended]),
       weekly_by_campaign: weekly(),
-      tasks: STATE.tasks.map((t) => ({ title: t.title, campaign: t.campaign, owner: t.owner, due: t.due, priority: t.priority, status: t.status, source: t.source })),
-      assumptions: { expected_show_up_rate_for_projections: STATE.assumptions.showRate, pace: "straight line from 15 Jan to event day", campaign_budgets: "defaults equal actual 2025 spend" },
+      tasks: STATE.tasks.map((t) => [t.title, t.campaign, t.owner, t.due, t.priority, t.status]),
+      task_columns: ["title", "campaign", "owner", "due", "priority", "status"],
       data_quality: r.quality,
-      owners: [...new Set(STATE.campaigns.map((c) => c.owner))],
-      not_in_dataset: ["college or institution names", "student age, gender, year, course", "city or location of people", "ticket price or revenue",
-        "satisfaction or feedback", "per-campaign budgets (only overall budget)", "which session/stage people attended", "demographics of walk-ins"],
+      not_in_dataset: ["college or institution names", "age, gender, year, course", "city or location of people", "ticket price or revenue",
+        "satisfaction or feedback", "which session people attended", "walk-in demographics"],
     };
   }
 
