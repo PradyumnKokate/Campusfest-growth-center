@@ -153,12 +153,12 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
 ## 6. The AI analyst — how it works
 
 - The browser builds a JSON snapshot of the **current** app state (after edits, at the selected date): totals, targets in force, per-campaign metrics and health flags, daily totals, weekly spend and registrations per campaign, tasks, assumptions, data-quality counts, and a list of things **not** in the dataset.
-- `api/chat.js` (a Vercel serverless function) sends that snapshot plus strict rules to **Google Gemini**. Main model: `GEMINI_MODEL` (`gemini-3.8-flash`). Backup: `GEMINI_FALLBACK_MODEL` (`gemini-4-hydrogen`). The API key stays on the server.
-- **Exact arithmetic:** the model can run Python (Gemini code execution) to calculate figures, after testing showed one division slip.
+- `api/chat.js` (a Vercel serverless function) sends that snapshot plus strict rules to **Groq**. Main model: `GROQ_MODEL` (`openai/gpt-oss-120b`). Backup: `GROQ_FALLBACK_MODEL` (`openai/gpt-oss-20b`). If no Groq key is set it uses Google Gemini instead (`GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`). API keys stay on the server.
+- **Exact arithmetic:** costs, rates and totals are precomputed by the app and sent in the snapshot, so the model rarely has to calculate. With Gemini it can also run Python (code execution), added after testing showed one division slip. On Groq the code tool is off by default (`GROQ_CODE_EXECUTION=on` enables it), because it re-sends the context and the free tier has small per-minute token limits.
 - **Rules:** answer only from the data, show the key calculation, say "the data can't answer this" when it can't, respect the as-of date (no attendance before the event), keep answers under about 120 words, and propose tasks in a structured block.
 - **Insight to action:** task blocks appear as cards with **Add to tasks** / **Dismiss**. Nothing is saved without the user's click.
-- **Reliability:** if Gemini is busy it retries (and switches to the backup model); if the free quota is used up it stops retrying and shows a plain message (technical details go only to the server logs, so no infrastructure details are shown to users). The whole request has a 100-second budget inside Vercel's 120-second limit, so the user always gets a clear message rather than a broken page.
-- The last 12 messages are sent each time, so follow-up questions work.
+- **Reliability:** if the model is busy it retries and switches to the backup model; if a rate limit is hit it goes straight to the backup once, then stops and shows a plain message. Technical details go only to the server logs, so no infrastructure details are shown to users. The analyst is also told never to name its model or provider. The whole request has a 100-second budget inside Vercel's 120-second limit, so the user always gets a clear message rather than a broken page.
+- **Small requests:** the snapshot is sent as compact tables (about 7,000 characters, less than half the first version), replies are capped at 1,500 tokens with low reasoning effort, and only the last 6 messages are sent. This keeps each request inside free-tier per-minute token limits while follow-up questions still work.
 
 ---
 
@@ -172,7 +172,7 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
 | "Where is the biggest bottleneck?" | Right conclusion (paid channels' show-up), but one division was wrong (said 81.4%, true 1,410 ÷ 1,770 = 79.7%) and it used LaTeX symbols | Added code execution for arithmetic, a plain-text rule, and a LaTeX clean-up in the page |
 | "Which college brought the most attendees?" | Said the data can't answer, named the missing field, offered the closest campaign-level view (correct numbers) | – |
 | Suggested task → **Add to tasks** | Saved in Tasks as "AI analyst (confirmed)" | Added the **+ Task** button so the same flow works without AI |
-| Repeated questions on the free tier | Some requests failed with "high demand" / quota errors, and one long answer most likely hit the time limit (Safari showed a cryptic error) | Retries, a backup model, quota detection, a 100 s time budget, clear error messages and shorter answers |
+| Repeated questions on the free tier | Some requests failed with "high demand" / quota errors, and one long answer most likely hit the time limit (Safari showed a cryptic error) | Retries, a backup model, quota detection, a 100 s time budget, clear error messages, shorter answers, and a switch to Groq |
 | Changing spend, targets and a registration status in the Data editor | Every card, chart and campaign flag updates; reset restores the original | – |
 | Cloud saving: edit in one browser, open in a different browser | The edit appears in the second browser; a separate workspace starts fresh; with Supabase switched off the app falls back to browser saving | Moved from browser-only saving to Supabase |
 
@@ -180,10 +180,10 @@ Overlap: ambassadors and referrals share people, so attendees are counted once b
 
 ## 8. Setup
 
-1. Get a free Gemini API key at [Google AI Studio](https://aistudio.google.com).
+1. Get a free Groq API key at [GroqCloud](https://console.groq.com) (or a Gemini key at [Google AI Studio](https://aistudio.google.com)).
 2. Put this folder in a GitHub repository.
 3. On [Vercel](https://vercel.com), **Add New → Project →** import the repository (framework preset: Other; no build command).
-4. In the project's **Settings → Environment Variables**, add `GEMINI_API_KEY`, `GEMINI_MODEL` = `gemini-3.8-flash` and `GEMINI_FALLBACK_MODEL` = `gemini-4-hydrogen`.
+4. In the project's **Settings → Environment Variables**, add `GROQ_API_KEY` (optional: `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`; defaults `openai/gpt-oss-120b` and `openai/gpt-oss-20b`). Gemini is used only if no Groq key is set.
 5. For cloud saving, create a free [Supabase](https://supabase.com) project and run this in its SQL editor:
    ```sql
    create table if not exists app_state (
@@ -209,7 +209,8 @@ To refresh the data from the Excel file: `python model/prep.py Attendee_Dataset.
 | Claude (Anthropic), claude.ai | Pro | Helped write the app code, analysis scripts and slide drafts; I reviewed, directed and checked the numbers |
 | Python + pandas | Free | Data cleaning check and the Slide 1 model |
 | Chart.js 4.4.1 (MIT) | Free, bundled unmodified | Charts |
-| Google Gemini API via AI Studio | Free tier | AI analyst |
+| Groq API (GPT-OSS 120B / 20B) | Free tier | AI analyst |
+| Google Gemini API via AI Studio | Free tier | Earlier AI analyst; kept as a fallback |
 | Vercel | Free (Hobby) | Hosting and the serverless functions |
 | Supabase | Free | Database for saved edits and tasks |
 | GitHub | Free | Code hosting |
@@ -224,6 +225,6 @@ No templates were reused; the app is plain HTML, CSS and JavaScript.
 - **Per-campaign budgets are not in the source data**: they default to actual 2025 spend and are editable.
 - **New campaigns are simulated**: you can add spend and activity for them, but they have no person-level records, so they show no identified people, registrations or attendees.
 - **Projection is simple**: confirmed registrations × one show-up rate. It doesn't model registrations still to come.
-- **Free AI quota**: the analyst runs on Gemini's free tier, which limits requests per minute and per day. When the quota is used up, the chat says so; the dashboard, flags and **+ Task** button keep working. A paid key would remove this limit.
+- **Free AI quota**: the analyst runs on Groq's free tier, which limits requests and tokens per minute and per day. When the quota is used up, the chat says so; the dashboard, flags and **+ Task** button keep working. A paid key would remove this limit.
 - **AI can make mistakes**: it shows its calculations so they can be checked, and the dashboard numbers are always the source of truth.
 - **Synthetic data**: the 2025 dataset is fictional, and the Azeotropy numbers are approximate personal knowledge.
