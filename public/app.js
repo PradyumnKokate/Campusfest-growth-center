@@ -177,7 +177,7 @@
     drawChart("funnelChart", {
       type: "bar",
       data: { labels: fl, datasets: [{ data: fv, backgroundColor: ["#60a5fa", "#8b5cf6", "#06b6d4", r.eventStarted ? "#0f766e" : "#5eead4"], borderRadius: 6, maxBarThickness: 64 }] },
-      options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+      options: { plugins: { legend: { display: false }, tooltip: { displayColors: false, callbacks: { label: (ctx) => ctx.parsed.y.toLocaleString("en-IN") + " people" } } }, scales: { y: { beginAtZero: true } } },
     });
     $("funnelNote").innerHTML = "Registration rate <b>" + pct(t.regRate) + "</b>" +
       (r.eventStarted ? ", show-up rate <b>" + pct(t.showRate) + "</b>" : ", " + num(t.confirmed) + " confirmed × " + STATE.assumptions.showRate + " show-up = projection");
@@ -207,7 +207,9 @@
       type: "bar",
       data: { labels: sorted.map((c) => c.name), datasets: [{ label: r.eventStarted ? "₹ per attendee" : "₹ per registration",
         data: sorted.map((c) => c[metric] ? Math.round(c[metric]) : 0), backgroundColor: sorted.map((c) => ({ green: "#16a34a", amber: "#eab308", red: "#dc2626" }[c.health] || "#94a3b8")), borderRadius: 5, maxBarThickness: 22 }] },
-      options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { callback: (v) => "₹" + v } }, y: { grid: { display: false } } } },
+        options: { indexAxis: "y", plugins: { legend: { display: false },
+          tooltip: { displayColors: false, callbacks: { label: (ctx) => "₹" + ctx.parsed.x.toLocaleString("en-IN") + (r.eventStarted ? " per attendee" : " per registration") } } },
+          scales: { x: { beginAtZero: true, ticks: { callback: (v) => "₹" + v } }, y: { grid: { display: false } } } },
     });
 
     $("costTitle").textContent = r.eventStarted ? "Cost per attendee, by campaign" : "Cost per registration, by campaign";
