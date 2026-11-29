@@ -15,7 +15,8 @@ module.exports = async function handler(req, res) {
   const url = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
   const key = process.env.SUPABASE_SERVICE_KEY || "";
   if (!url || !key) {
-    res.status(501).json({ error: "Cloud saving is not set up (missing SUPABASE_URL or SUPABASE_SERVICE_KEY)." });
+    console.error("state: SUPABASE_URL or SUPABASE_SERVICE_KEY is missing");
+    res.status(501).json({ error: "Cloud saving is not available." });
     return;
   }
   // Older "service_role" keys are JWTs (start with "eyJ") and also go in the Authorization header.
@@ -35,7 +36,8 @@ module.exports = async function handler(req, res) {
       const r = await fetch(url + "/rest/v1/app_state?workspace=eq." + encodeURIComponent(ws) + "&select=state,updated_at", { headers: headers });
       const rows = await r.json().catch(function () { return null; });
       if (!r.ok || !Array.isArray(rows)) {
-        res.status(502).json({ error: "Supabase read failed: " + ((rows && rows.message) || r.status) });
+        console.error("state: read failed", r.status, rows && rows.message);
+        res.status(502).json({ error: "Couldn't load saved data. Please try again." });
         return;
       }
       res.status(200).json(rows.length ? { state: rows[0].state, updated_at: rows[0].updated_at } : { state: null });
@@ -60,7 +62,8 @@ module.exports = async function handler(req, res) {
       });
       const rows = await r.json().catch(function () { return null; });
       if (!r.ok) {
-        res.status(502).json({ error: "Supabase write failed: " + ((rows && rows.message) || r.status) });
+        console.error("state: write failed", r.status, rows && rows.message);
+        res.status(502).json({ error: "Couldn't save. Please try again." });
         return;
       }
       res.status(200).json({ ok: true, updated_at: Array.isArray(rows) && rows[0] ? rows[0].updated_at : null });
@@ -69,6 +72,7 @@ module.exports = async function handler(req, res) {
 
     res.status(405).json({ error: "Use GET or POST" });
   } catch (e) {
-    res.status(500).json({ error: "Cloud save error: " + e.message });
+    console.error("state: unexpected error", e);
+    res.status(500).json({ error: "Something went wrong while saving. Please try again." });
   }
 };

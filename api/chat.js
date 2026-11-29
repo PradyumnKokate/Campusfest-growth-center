@@ -31,6 +31,7 @@ Rules:
 11. FORMAT: never use LaTeX or $ signs for maths. Write maths as plain text, e.g. "1,410 ÷ 1,770 = 79.7%", "→", "×". Use **bold** sparingly.
 12. ARITHMETIC: use the code execution tool (Python) to compute any number you derive, and double-check every division and sum before answering.
     Prefer numbers already in APP_DATA. Registration rate = registered ÷ (identified people minus walk-ins), because walk-ins could not register.
+13. Never mention which AI model, company, database or hosting runs this app. If asked, say you are the Growth Center's AI analyst.
 `;
 
 module.exports = async function handler(req, res) {
@@ -40,7 +41,8 @@ module.exports = async function handler(req, res) {
   }
   const key = process.env.GEMINI_API_KEY;
   if (!key) {
-    res.status(500).json({ error: "Server is missing GEMINI_API_KEY. Add it in Vercel → Settings → Environment Variables, then redeploy." });
+    console.error("chat: GEMINI_API_KEY is missing");
+    res.status(500).json({ error: "The AI analyst isn't available right now." });
     return;
   }
   const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
@@ -74,9 +76,12 @@ module.exports = async function handler(req, res) {
     let useTools = process.env.GEMINI_CODE_EXECUTION !== "off";
     // Retry when Gemini is busy. After two tries on the main model, switch to the backup model if one is set.
     const fallback = process.env.GEMINI_FALLBACK_MODEL || "";
+    const msgOf = function (data) { return String((data && data.error && data.error.message) || ""); };
+    // quota used up: retrying only burns more quota, so stop immediately
+    const isQuota = function (status, data) { return /quota|exhausted|rate limit|per day|per minute/i.test(msgOf(data)); };
     const isBusy = function (status, data) {
-      const msg = String((data && data.error && data.error.message) || "").toLowerCase();
-      return [429, 500, 502, 503, 504].indexOf(status) !== -1 || /demand|overload|unavailable|try again|exhausted/.test(msg);
+      if (isQuota(status, data)) return false;
+      return [500, 502, 503, 504].indexOf(status) !== -1 || /demand|overload|unavailable|try again/i.test(msgOf(data));
     };
     let r, j, usedModel = model;
     const waits = [0, 2000, 4000, 6000];
@@ -103,19 +108,25 @@ module.exports = async function handler(req, res) {
       if (!r.ok && r.status === 400 && useTools && !isBusy(r.status, j)) {   // model doesn't support code execution: retry without it
         useTools = false; attempt--; continue;
       }
-      if (r.ok || !isBusy(r.status, j)) break;
+      if (r.ok) break;
+      if (isQuota(r.status, j) && fallback && usedModel !== fallback) { attempt = 1; continue; }  // quota hit: jump straight to the backup model once
+      if (!isBusy(r.status, j)) break;
     }
     if (!r || !r.ok) {
       if (!r) { res.status(504).json({ error: "The AI took too long to answer. Please ask again." }); return; }
-      res.status(502).json({ error: isBusy(r.status, j)
-        ? "The AI service (Google Gemini) is busy right now. I tried 4 times" + (fallback ? ", including a backup model" : "") + ". Please wait 30 seconds and ask again."
-        : "Gemini error: " + ((j.error && j.error.message) || r.status) });
+      console.error("chat: model request failed", usedModel, r.status, msgOf(j));   // details stay in the server logs
+      let msg;
+      if (isQuota(r.status, j)) msg = "The AI analyst has reached its usage limit for now. Please try again later. The dashboard and + Task buttons still work.";
+      else if (isBusy(r.status, j)) msg = "The AI analyst is busy right now. Please wait a minute and ask again.";
+      else msg = "The AI analyst couldn't answer that. Please try again.";
+      res.status(502).json({ error: msg });
       return;
     }
     const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const text = parts.map(function (p) { return p.text || ""; }).join("").trim();
     res.status(200).json({ reply: text || "I couldn't produce an answer. Please try rephrasing." });
   } catch (e) {
-    res.status(500).json({ error: "Request failed: " + e.message });
+    console.error("chat: unexpected error", e);
+    res.status(500).json({ error: "The AI analyst couldn't answer that. Please try again." });
   }
 };
