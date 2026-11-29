@@ -1,4 +1,4 @@
-// Serverless function (Vercel) that sends the user's question + the CURRENT app data to Gemini.
+// Serverless function (Vercel) that sends the user's question + the CURRENT app data to the AI model (Groq or Gemini).
 // The API key stays on the server (environment variable), never in the browser.
 
 const SYSTEM_RULES = `
@@ -29,61 +29,108 @@ Rules:
     Show only the key calculation for each number (one line each). No headings, no horizontal rules, no long "Evidence vs Assumptions" section:
     instead end with one short line starting "Assumption:" only if you used one. Plain English.
 11. FORMAT: never use LaTeX or $ signs for maths. Write maths as plain text, e.g. "1,410 ÷ 1,770 = 79.7%", "→", "×". Use **bold** sparingly.
-12. ARITHMETIC: use the code execution tool (Python) to compute any number you derive, and double-check every division and sum before answering.
-    Prefer numbers already in APP_DATA. Registration rate = registered ÷ (identified people minus walk-ins), because walk-ins could not register.
+12. ARITHMETIC: prefer numbers already in APP_DATA (costs, rates and totals are precomputed). If you must derive a number, use the code tool when available;
+    otherwise compute carefully and double-check every division and sum. Tables are given as column lists plus rows. Registration rate = registered ÷ (identified people minus walk-ins), because walk-ins could not register.
 13. Never mention which AI model, company, database or hosting runs this app. If asked, say you are the Growth Center's AI analyst.
 `;
+
+// Which AI provider to use: Groq if GROQ_API_KEY is set, otherwise Gemini.
+function providerConfig() {
+  if (process.env.GROQ_API_KEY) {
+    return {
+      name: "groq", key: process.env.GROQ_API_KEY,
+      model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+      fallback: process.env.GROQ_FALLBACK_MODEL || "openai/gpt-oss-20b",
+    };
+  }
+  if (process.env.GEMINI_API_KEY) {
+    return {
+      name: "gemini", key: process.env.GEMINI_API_KEY,
+      model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
+      fallback: process.env.GEMINI_FALLBACK_MODEL || "",
+    };
+  }
+  return null;
+}
+
+// One request to the chosen provider. Returns { r, j, text } where r has ok/status.
+async function callModel(cfg, model, systemText, messages, withTools, signal) {
+  if (cfg.name === "groq") {
+    const body = {
+      model: model,
+      messages: [{ role: "system", content: systemText }].concat(messages.map(function (m) {
+        return { role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "").slice(0, 4000) };
+      })),
+      temperature: 0.2,
+      max_completion_tokens: 1500,   // answers are short; keeps each request inside small per-minute token limits
+    };
+    if (/gpt-oss/.test(model)) body.reasoning_effort = "low";
+    if (withTools) body.tools = [{ type: "code_interpreter" }];   // Python on the provider's servers, for exact maths
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + cfg.key },
+      body: JSON.stringify(body), signal: signal,
+    });
+    const j = await r.json().catch(function () { return {}; });
+    const msg = j.choices && j.choices[0] && j.choices[0].message;
+    return { r: r, j: j, text: (msg && msg.content ? String(msg.content) : "").trim() };
+  }
+  // Gemini
+  const o = {
+    system_instruction: { parts: [{ text: systemText }] },
+    contents: messages.map(function (m) {
+      return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: String(m.content || "").slice(0, 4000) }] };
+    }),
+    generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
+  };
+  if (withTools) o.tools = [{ code_execution: {} }];
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.key },
+    body: JSON.stringify(o), signal: signal,
+  });
+  const j = await r.json().catch(function () { return {}; });
+  const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+  return { r: r, j: j, text: parts.map(function (p) { return p.text || ""; }).join("").trim() };
+}
 
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
     res.status(405).json({ error: "Use POST" });
     return;
   }
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) {
-    console.error("chat: GEMINI_API_KEY is missing");
+  const cfg = providerConfig();
+  if (!cfg) {
+    console.error("chat: no AI key configured (GROQ_API_KEY or GEMINI_API_KEY)");
     res.status(500).json({ error: "The AI analyst isn't available right now." });
     return;
   }
-  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
   let body = req.body;
   if (typeof body === "string") {
     try { body = JSON.parse(body); } catch (e) { body = {}; }
   }
-  const messages = Array.isArray(body && body.messages) ? body.messages.slice(-12) : [];
+  const messages = Array.isArray(body && body.messages) ? body.messages.slice(-6) : [];   // last 6 turns keep follow-ups working and requests small
   const appData = body && body.appData ? body.appData : {};
   if (!messages.length) {
     res.status(400).json({ error: "No message" });
     return;
   }
-
   const systemText = SYSTEM_RULES + "\nAPP_DATA:\n" + JSON.stringify(appData);
-  const contents = messages.map(function (m) {
-    return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: String(m.content || "").slice(0, 4000) }] };
-  });
 
   try {
-    const body = function (withTools) {
-      const o = {
-        system_instruction: { parts: [{ text: systemText }] },
-        contents: contents,
-        generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
-      };
-      if (withTools) o.tools = [{ code_execution: {} }];   // lets the model run Python for exact calculations
-      return JSON.stringify(o);
-    };
-    let useTools = process.env.GEMINI_CODE_EXECUTION !== "off";
-    // Retry when Gemini is busy. After two tries on the main model, switch to the backup model if one is set.
-    const fallback = process.env.GEMINI_FALLBACK_MODEL || "";
-    const msgOf = function (data) { return String((data && data.error && data.error.message) || ""); };
-    // quota used up: retrying only burns more quota, so stop immediately
-    const isQuota = function (status, data) { return /quota|exhausted|rate limit|per day|per minute/i.test(msgOf(data)); };
+    // Code tool: on for Gemini; off for Groq unless GROQ_CODE_EXECUTION=on (it re-sends the context and can exceed per-minute token limits)
+    let useTools = cfg.name === "groq" ? process.env.GROQ_CODE_EXECUTION === "on"
+                                        : (process.env.AI_CODE_EXECUTION !== "off" && process.env.GEMINI_CODE_EXECUTION !== "off");
+    const msgOf = function (data) { return String((data && data.error && (data.error.message || data.error)) || ""); };
+    // limit reached: retrying the same model only burns more quota
+    const isQuota = function (status, data) { return status === 429 || /quota|exhausted|rate limit|per day|per minute|tokens per/i.test(msgOf(data)); };
     const isBusy = function (status, data) {
       if (isQuota(status, data)) return false;
-      return [500, 502, 503, 504].indexOf(status) !== -1 || /demand|overload|unavailable|try again/i.test(msgOf(data));
+      return [500, 502, 503, 504].indexOf(status) !== -1 || /demand|overload|unavailable|try again|capacity/i.test(msgOf(data));
     };
-    let r, j, usedModel = model;
+    let out = null, usedModel = cfg.model;
     const waits = [0, 2000, 4000, 6000];
     const started = Date.now();
     const BUDGET_MS = 100000;          // stop well before Vercel's limit (vercel.json maxDuration = 120 s)
@@ -93,38 +140,30 @@ module.exports = async function handler(req, res) {
       if (left < 8000) break;          // not enough time for another try
       const ctrl = new AbortController();
       const timer = setTimeout(function () { ctrl.abort(); }, Math.min(55000, left));
-      usedModel = (attempt >= 2 && fallback) ? fallback : model;
-      const url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(usedModel) + ":generateContent";
-      r = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: body(useTools),
-        signal: ctrl.signal,
-      }).catch(function (e) {
-        return { ok: false, status: 504, json: async function () { return { error: { message: "timed out, try again" } }; } };
+      usedModel = (attempt >= 2 && cfg.fallback) ? cfg.fallback : cfg.model;
+      out = await callModel(cfg, usedModel, systemText, messages, useTools, ctrl.signal).catch(function () {
+        return { r: { ok: false, status: 504 }, j: { error: { message: "timed out, try again" } }, text: "" };
       });
       clearTimeout(timer);
-      j = await r.json().catch(function () { return {}; });
-      if (!r.ok && r.status === 400 && useTools && !isBusy(r.status, j)) {   // model doesn't support code execution: retry without it
+      const r = out.r, j = out.j;
+      if (!r.ok && r.status === 400 && useTools && !isBusy(r.status, j) && !isQuota(r.status, j)) {   // model can't use the code tool: retry without it
         useTools = false; attempt--; continue;
       }
       if (r.ok) break;
-      if (isQuota(r.status, j) && fallback && usedModel !== fallback) { attempt = 1; continue; }  // quota hit: jump straight to the backup model once
+      if (isQuota(r.status, j) && cfg.fallback && usedModel !== cfg.fallback) { attempt = 1; continue; }  // limit hit: jump straight to the backup model once
       if (!isBusy(r.status, j)) break;
     }
-    if (!r || !r.ok) {
-      if (!r) { res.status(504).json({ error: "The AI took too long to answer. Please ask again." }); return; }
-      console.error("chat: model request failed", usedModel, r.status, msgOf(j));   // details stay in the server logs
+    if (!out || !out.r.ok) {
+      if (!out) { res.status(504).json({ error: "The AI analyst took too long to answer. Please ask again." }); return; }
+      console.error("chat: model request failed", cfg.name, usedModel, out.r.status, msgOf(out.j));   // details stay in the server logs
       let msg;
-      if (isQuota(r.status, j)) msg = "The AI analyst has reached its usage limit for now. Please try again later. The dashboard and + Task buttons still work.";
-      else if (isBusy(r.status, j)) msg = "The AI analyst is busy right now. Please wait a minute and ask again.";
+      if (isQuota(out.r.status, out.j)) msg = "The AI analyst has reached its usage limit for now. Please try again in a minute. The dashboard and + Task buttons still work.";
+      else if (isBusy(out.r.status, out.j)) msg = "The AI analyst is busy right now. Please wait a minute and ask again.";
       else msg = "The AI analyst couldn't answer that. Please try again.";
       res.status(502).json({ error: msg });
       return;
     }
-    const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
-    const text = parts.map(function (p) { return p.text || ""; }).join("").trim();
-    res.status(200).json({ reply: text || "I couldn't produce an answer. Please try rephrasing." });
+    res.status(200).json({ reply: out.text || "I couldn't produce an answer. Please try rephrasing." });
   } catch (e) {
     console.error("chat: unexpected error", e);
     res.status(500).json({ error: "The AI analyst couldn't answer that. Please try again." });
