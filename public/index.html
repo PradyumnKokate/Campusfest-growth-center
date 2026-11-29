@@ -14,6 +14,7 @@
     <div class="title">CampusFest Growth Center</div>
   </div>
   <div class="asof">
+    <span id="syncStatus" class="sync small"></span>
     <span class="muted small">Data as of</span>
     <input type="date" id="asof">
     <div class="seg">
@@ -101,7 +102,8 @@
     <section id="tab-data" class="tab">
       <div class="card">
         <h3>Save, reset and share</h3>
-        <p class="muted small">All edits are saved in this browser automatically. "Reset" brings back the original 2025 dataset (tasks are kept).</p>
+        <p class="muted small">Edits are saved automatically to the cloud (Supabase), so they are kept across browsers and devices; if the cloud is unreachable they are kept in this browser.
+          Add <code>?workspace=yourname</code> to the link for a separate copy. "Reset" brings back the original 2025 dataset for this workspace (tasks are kept).</p>
         <div class="btnrow">
           <button id="exportBtn" class="btn ghost">Export my data (JSON)</button>
           <label class="btn ghost">Import data <input type="file" id="importFile" accept=".json" hidden></label>

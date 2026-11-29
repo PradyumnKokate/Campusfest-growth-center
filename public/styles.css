@@ -140,3 +140,6 @@ td select[data-f='status'] { min-width: 100px; }
 .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .chat { box-shadow: -6px 0 20px rgba(27,42,65,.06); }
 #campTable td:nth-child(3) { white-space: nowrap; }
+.sync { padding: 4px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.sync.ok { color: var(--green); border-color: #bbf7d0; background: #f0fdf4; }
+.sync.warn { color: #a16207; border-color: #fde68a; background: #fffbeb; }

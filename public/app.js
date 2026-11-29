@@ -15,12 +15,54 @@
   const $ = (id) => document.getElementById(id);
 
   // ---------- persistence ----------
+  // Workspace: "main" by default; "?workspace=name" in the link gives a separate saved copy.
+  const WS = (new URLSearchParams(location.search).get("workspace") || "main").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40) || "main";
+  const LOCAL_KEY = WS === "main" ? STORE_KEY : STORE_KEY + ":" + WS;
+  let cloud = false, saveTimer = null, pending = false, lastSync = null;
+
+  function setSync(text, cls) {
+    const el = $("syncStatus"); if (!el) return;
+    el.textContent = text; el.className = "sync small " + (cls || "");
+  }
+  function cloudLabel() { return "☁ Saved to cloud" + (WS !== "main" ? " (workspace: " + WS + ")" : ""); }
+  function saveLocal() {
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(STATE)); } catch (e) { console.warn("Could not save", e); }
+  }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(STATE)); } catch (e) { console.warn("Could not save", e); }
+    saveLocal();
+    if (!cloud) return;
+    pending = true;
+    setSync("Saving…", "");
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(pushCloud, 800);   // wait for a pause in edits, then save once
+  }
+  async function pushCloud() {
+    try {
+      const r = await fetch("/api/state", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace: WS, state: STATE }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || r.status);
+      lastSync = j.updated_at || lastSync;
+      setSync(cloudLabel(), "ok");
+    } catch (e) {
+      setSync("⚠ Cloud save failed, saved in this browser", "warn");
+      console.warn("Cloud save failed", e);
+    } finally { pending = false; }
+  }
+  async function loadCloud() {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 6000);
+      const r = await fetch("/api/state?workspace=" + encodeURIComponent(WS), { signal: ctrl.signal });
+      clearTimeout(t);
+      if (!r.ok) return null;
+      const j = await r.json();
+      return { state: j.state, updated_at: j.updated_at };
+    } catch (e) { return null; }
   }
   function load() {
     try {
-      const s = localStorage.getItem(STORE_KEY);
+      const s = localStorage.getItem(LOCAL_KEY);
       if (s) return JSON.parse(s);
     } catch (e) { /* ignore */ }
     return null;
@@ -37,12 +79,33 @@
   async function init() {
     RAW = await (await fetch("data.json")).json();
     BASE = Metrics.prepare(RAW);
-    STATE = load();
-    if (!STATE || STATE.version !== 1) {
-      STATE = Metrics.initialState(RAW, BASE);
-      STATE.tasks = seedTasks();
-      save();
+    setSync("Loading…", "");
+    const fromCloud = await loadCloud();
+    if (fromCloud) {
+      cloud = true;
+      if (fromCloud.state && fromCloud.state.version === 1) {
+        STATE = fromCloud.state; lastSync = fromCloud.updated_at; saveLocal();
+        setSync(cloudLabel(), "ok");
+      } else {
+        STATE = load();
+        if (!STATE || STATE.version !== 1) { STATE = Metrics.initialState(RAW, BASE); STATE.tasks = seedTasks(); }
+        save();   // first save creates this workspace in the cloud
+      }
+    } else {
+      STATE = load();
+      if (!STATE || STATE.version !== 1) { STATE = Metrics.initialState(RAW, BASE); STATE.tasks = seedTasks(); }
+      saveLocal();
+      setSync("Saved in this browser only", "warn");
     }
+    // pick up changes made by someone else when you come back to the tab
+    window.addEventListener("focus", async () => {
+      if (!cloud || pending) return;
+      const r = await loadCloud();
+      if (r && r.state && r.state.version === 1 && r.updated_at && r.updated_at !== lastSync) {
+        STATE = r.state; lastSync = r.updated_at; saveLocal(); render();
+        setSync(cloudLabel() + ", refreshed", "ok");
+      }
+    });
     $("asof").min = RAW.event.history_start;
     $("asof").max = RAW.event.history_end;
     $("asof").value = asOf;
