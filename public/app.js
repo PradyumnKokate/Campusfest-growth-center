@@ -46,8 +46,17 @@
     $("asof").min = RAW.event.history_start;
     $("asof").max = RAW.event.history_end;
     $("asof").value = asOf;
+    Chart.defaults.color = "#5d6f88";
+    Chart.defaults.borderColor = "rgba(27,42,65,0.08)";
+    Chart.defaults.font.family = '"Segoe UI", -apple-system, Roboto, Arial, sans-serif';
     bindUI();
     render();
+  }
+
+  function setChat(open) {
+    document.body.classList.toggle("chat-open", open);
+    $("chatToggle").setAttribute("aria-label", open ? "Close AI analyst" : "Open AI analyst");
+    if (open) setTimeout(() => $("chatInput").focus(), 260);
   }
 
   function bindUI() {
@@ -109,6 +118,7 @@
     $("chatForm").addEventListener("submit", (e) => { e.preventDefault(); sendChat(); });
     $("chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); } });
     document.querySelectorAll("#suggest .chip").forEach((b) => b.addEventListener("click", () => { $("chatInput").value = b.textContent; sendChat(); }));
+    $("chatToggle").addEventListener("click", () => setChat(!document.body.classList.contains("chat-open")));
     $("clearChat").addEventListener("click", () => { chatHistory = []; $("chatLog").innerHTML = ""; greet(); });
     greet();
   }
@@ -117,6 +127,7 @@
   function render() {
     RESULT = Metrics.compute(BASE, STATE, asOf);
     $("chatAsOf").textContent = fmtDate(asOf);
+    document.querySelectorAll(".asof .chip").forEach((b) => b.classList.toggle("on", b.dataset.date === asOf));
     $("showRateInput").value = STATE.assumptions.showRate;
     renderOverview(); renderCampaigns(); renderTasks(); renderData();
   }
@@ -130,30 +141,34 @@
     if (ratio >= pace * 0.9) return "amber";
     return "red";
   }
-  const colourVar = { green: "var(--green)", amber: "var(--amber)", red: "var(--red)", grey: "#aaa" };
+  const colourVar = { green: "#16a34a", amber: "#eab308", red: "#dc2626", grey: "#aaa" };
 
   function renderOverview() {
     const r = RESULT, t = r.totals, g = r.target, p = r.progress;
-    $("targetLine").innerHTML = "Targets in force: <b>" + esc(g.version) + "</b> (from " + esc(g.effective_at.slice(0, 10)) +
-      "). Event: 12–13 April 2025. " + (r.eventStarted ? "Event has started, so attendance is actual." : "Event not started yet, so attendance is a projection.");
+    $("targetLine").textContent = "Targets: " + g.version.replace("Attendee ", "") + (r.eventStarted ? ", actual attendance" : ", attendance projected");
     const pace = p.expectedByPace;
+    const ICON = {
+      people: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.4c2.4.2 4.2 1.8 4.8 4.4"/></svg>',
+      reg: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16l2 2 4-4"/></svg>',
+      ticket: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5V6h17v2.5a2.5 2.5 0 0 0 0 5V16h-17v-2.5a2.5 2.5 0 0 0 0-5z"/><path d="M14 6v10" stroke-dasharray="2 2"/></svg>',
+      rupee: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5h10M7 9h10M7 5h3.5a4 4 0 0 1 0 8H7l7 6"/></svg>',
+    };
     const cards = [
-      { label: "Identified people", value: num(t.identified), goal: "Goal " + num(g.identified_goal), ratio: p.identified, sub: "incl. " + num(t.walkinIdentified) + " walk-ins" },
-      { label: "Registered", value: num(t.registered), goal: "Goal " + num(g.registration_goal), ratio: p.registered, sub: num(t.confirmed) + " confirmed, " + num(t.cancelled) + " cancelled, " + num(t.waitlisted) + " waitlisted" },
-      { label: r.eventStarted ? "Attended (verified)" : "Projected attendees", value: num(r.eventStarted ? t.attended : t.projectedAttendees), goal: "Goal " + num(g.visitor_goal), ratio: p.attended,
-        sub: r.eventStarted ? "Show-up " + pct(t.showRate) + ", " + inr(t.costPerAttendee) + " per attendee" : "= " + num(t.confirmed) + " confirmed × " + STATE.assumptions.showRate + " show-up (assumption)" },
-      { label: "Marketing spend", value: inr(t.spend), goal: "Budget " + inr(g.budget), ratio: p.spend, sub: inr(t.costPerRegistration) + " per registration", isSpend: true },
+      { icon: ICON.people, label: "Identified people", value: num(t.identified), goal: "Goal " + num(g.identified_goal), ratio: p.identified },
+      { icon: ICON.reg, label: "Registered", value: num(t.registered), goal: "Goal " + num(g.registration_goal), ratio: p.registered },
+      { icon: ICON.ticket, label: r.eventStarted ? "Attended (verified)" : "Projected attendees", value: num(r.eventStarted ? t.attended : t.projectedAttendees), goal: "Goal " + num(g.visitor_goal), ratio: p.attended, projected: !r.eventStarted },
+      { icon: ICON.rupee, label: "Marketing spend", value: inr(t.spend), goal: "Budget " + inr(g.budget), ratio: p.spend, isSpend: true },
     ];
     $("kpis").innerHTML = cards.map((c) => {
       const usePace = r.eventStarted ? 1 : pace;
       let cls = c.isSpend ? (c.ratio > 1 ? "red" : c.ratio > usePace * 1.1 ? "amber" : "green") : healthClass(c.ratio, usePace);
-      if (c.label.startsWith("Projected")) cls = healthClass(c.ratio, 1);
+      if (c.projected) cls = healthClass(c.ratio, 1);
       const w = Math.min(100, (c.ratio || 0) * 100);
-      return '<div class="kpi"><div class="label">' + c.label + '</div><div class="value">' + c.value + '</div>' +
+      const showPace = !r.eventStarted && !c.projected;
+      return '<div class="kpi"><div class="icon">' + c.icon + '</div><div class="body"><div class="label">' + c.label + '</div><div class="value">' + c.value + '</div>' +
         '<div class="goal">' + c.goal + ' &nbsp;<b class="' + cls + '">' + pct(c.ratio) + '</b></div>' +
-        '<div class="bar"><span style="width:' + w + '%;background:' + colourVar[cls] + '"></span>' +
-        (!r.eventStarted && !c.label.startsWith("Projected") ? '<i class="pace" title="Where we should be by now" style="left:' + (usePace * 100) + '%"></i>' : "") + "</div>" +
-        '<div class="small muted" style="margin-top:6px">' + c.sub + "</div></div>";
+        '<div class="bar" title="' + (showPace ? "Marker = where we should be by now" : "") + '"><span style="width:' + w + '%;background:' + colourVar[cls] + '"></span>' +
+        (showPace ? '<i class="pace" style="left:' + (usePace * 100) + '%"></i>' : "") + "</div></div></div>";
     }).join("");
 
     // funnel
@@ -161,11 +176,11 @@
     const fv = [t.identified, t.registered, t.confirmed, r.eventStarted ? t.attended : t.projectedAttendees];
     drawChart("funnelChart", {
       type: "bar",
-      data: { labels: fl, datasets: [{ data: fv, backgroundColor: ["#3b82f6", "#7c3aed", "#f59e0b", r.eventStarted ? "#1f9e74" : "#86d3b5"] }] },
+      data: { labels: fl, datasets: [{ data: fv, backgroundColor: ["#60a5fa", "#8b5cf6", "#06b6d4", r.eventStarted ? "#0f766e" : "#5eead4"], borderRadius: 6, maxBarThickness: 64 }] },
       options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
     });
-    $("funnelNote").innerHTML = "Identified → registered: <b>" + pct(t.regRate) + "</b>. " +
-      (r.eventStarted ? "Registered → attended: <b>" + pct(t.showRate) + "</b> (" + num(t.walkinAttended) + " of the attendees were walk-ins)." : "");
+    $("funnelNote").innerHTML = "Registration rate <b>" + pct(t.regRate) + "</b>" +
+      (r.eventStarted ? ", show-up rate <b>" + pct(t.showRate) + "</b>" : ", " + num(t.confirmed) + " confirmed × " + STATE.assumptions.showRate + " show-up = projection");
 
     // trend
     const days = r.days;
@@ -175,13 +190,13 @@
     drawChart("trendChart", {
       type: "line",
       data: { labels: days.map((d) => d.date.slice(5)), datasets: [
-        { label: "Identified", data: days.map((d) => d.cumIdentified), borderColor: "#3b82f6", pointRadius: 0, borderWidth: 2 },
-        { label: "Registered", data: days.map((d) => d.cumRegistered), borderColor: "#7c3aed", pointRadius: 0, borderWidth: 2 },
-        { label: "Attended", data: days.map((d) => d.cumAttended), borderColor: "#1f9e74", pointRadius: 0, borderWidth: 2 },
-        { label: "Registration pace", data: paceFor(g.registration_goal), borderColor: "#7c3aed", borderDash: [5, 4], pointRadius: 0, borderWidth: 1 },
-        { label: "Visitor pace", data: paceFor(g.visitor_goal), borderColor: "#1f9e74", borderDash: [5, 4], pointRadius: 0, borderWidth: 1 },
+        { label: "Identified", data: days.map((d) => d.cumIdentified), borderColor: "#3b82f6", pointRadius: 0, borderWidth: 2.2 },
+        { label: "Registered", data: days.map((d) => d.cumRegistered), borderColor: "#8b5cf6", pointRadius: 0, borderWidth: 2.2 },
+        { label: "Attended", data: days.map((d) => d.cumAttended), borderColor: "#0f766e", pointRadius: 0, borderWidth: 2.2 },
+        { label: "Registration pace", data: paceFor(g.registration_goal), borderColor: "#8b5cf6", borderDash: [5, 4], pointRadius: 0, borderWidth: 1 },
+        { label: "Visitor pace", data: paceFor(g.visitor_goal), borderColor: "#0f766e", borderDash: [5, 4], pointRadius: 0, borderWidth: 1 },
       ] },
-      options: { plugins: { legend: { labels: { boxWidth: 12, font: { size: 11 } } } }, scales: { x: { ticks: { maxTicksLimit: 8 } }, y: { beginAtZero: true } } },
+      options: { interaction: { mode: "index", intersect: false }, plugins: { legend: { position: "bottom", labels: { boxWidth: 10, boxHeight: 2, font: { size: 11 } } } }, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } }, y: { beginAtZero: true } } },
     });
 
     // cost chart
@@ -191,10 +206,11 @@
     drawChart("costChart", {
       type: "bar",
       data: { labels: sorted.map((c) => c.name), datasets: [{ label: r.eventStarted ? "₹ per attendee" : "₹ per registration",
-        data: sorted.map((c) => c[metric] ? Math.round(c[metric]) : 0), backgroundColor: sorted.map((c) => ({ green: "#1f9e74", amber: "#d08a00", red: "#c0392b" }[c.health] || "#aaaaaa")) }] },
-      options: { indexAxis: "y", plugins: { legend: { display: true, labels: { boxWidth: 0 } } }, scales: { x: { beginAtZero: true } } },
+        data: sorted.map((c) => c[metric] ? Math.round(c[metric]) : 0), backgroundColor: sorted.map((c) => ({ green: "#16a34a", amber: "#eab308", red: "#dc2626" }[c.health] || "#94a3b8")), borderRadius: 5, maxBarThickness: 22 }] },
+      options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { callback: (v) => "₹" + v } }, y: { grid: { display: false } } } },
     });
 
+    $("costTitle").textContent = r.eventStarted ? "Cost per attendee, by campaign" : "Cost per registration, by campaign";
     $("insights").innerHTML = buildInsights().map((s) => "<li>" + s + "</li>").join("");
   }
 
@@ -202,30 +218,27 @@
     const r = RESULT, t = r.totals, p = r.progress, out = [];
     if (!r.eventStarted) {
       const gap = p.registered - p.expectedByPace;
-      out.push("Registrations are at <b>" + pct(p.registered) + "</b> of goal; the straight-line pace says <b>" + pct(p.expectedByPace) + "</b>. " +
-        (gap >= 0 ? '<span class="green">On or ahead of pace.</span>' : '<span class="red">Behind by ' + num(-gap * r.target.registration_goal) + " registrations.</span>"));
-      out.push("Projected attendees <b>" + num(t.projectedAttendees) + "</b> vs goal " + num(r.target.visitor_goal) + " (projection, assumes " + pct(STATE.assumptions.showRate) + " show-up).");
+      out.push("Registrations: <b>" + pct(p.registered) + "</b> of goal vs <b>" + pct(p.expectedByPace) + "</b> expected by now. " +
+        (gap >= 0 ? '<span class="green">On pace.</span>' : '<span class="red">' + num(-gap * r.target.registration_goal) + " behind.</span>"));
     } else {
       const diff = t.attended - r.target.visitor_goal;
-      out.push("<b>" + num(t.attended) + "</b> verified attendees vs goal " + num(r.target.visitor_goal) + ": " +
-        (diff >= 0 ? '<span class="green">beat it by ' + num(diff) + "</span>" : '<span class="red">missed by ' + num(-diff) + "</span>") + ".");
+      out.push("<b>" + num(t.attended) + "</b> attendees vs goal " + num(r.target.visitor_goal) + ": " +
+        (diff >= 0 ? '<span class="green">beat by ' + num(diff) + "</span>" : '<span class="red">missed by ' + num(-diff) + "</span>") + ".");
     }
-    out.push("Spend " + inr(t.spend) + " of " + inr(r.target.budget) + " budget (" + pct(p.spend) + ").");
     const reds = r.campaigns.filter((c) => c.health === "red");
-    if (reds.length) out.push('<span class="red">Red flags:</span> ' + reds.map((c) => "<b>" + esc(c.name) + "</b> (" + inr(c.healthValue) + " " + c.healthMetric + ")").join(", ") + ". Consider shrinking or stopping.");
+    if (reds.length) out.push('<span class="red">Stop or shrink:</span> ' + reds.map((c) => esc(c.name) + " (" + inr(c.healthValue) + ")").join(", "));
+    const ambers = r.campaigns.filter((c) => c.health === "amber");
+    if (ambers.length) out.push('<span class="amber">Change:</span> ' + ambers.map((c) => esc(c.name) + " (" + inr(c.healthValue) + ")").join(", "));
     const greens = r.campaigns.filter((c) => c.health === "green");
-    if (greens.length) out.push('<span class="green">Scale candidates:</span> ' + greens.map((c) => esc(c.name) + " (" + inr(c.healthValue) + ")").join(", ") + ".");
+    if (greens.length) out.push('<span class="green">Scale:</span> ' + greens.map((c) => esc(c.name) + " (" + inr(c.healthValue) + ")").join(", "));
     const bn = r.campaigns.filter((c) => c.bottleneck);
-    if (bn.length) out.push("Bottlenecks: " + bn.map((c) => esc(c.name) + " is weak at <i>" + c.bottleneck + "</i>").join("; ") + ".");
-    if (t.cancelled) out.push(num(t.cancelled) + " registrations are currently cancelled and " + num(t.waitlisted) + " waitlisted.");
-    const open = STATE.tasks.filter((x) => x.status !== "Done").length;
-    out.push(open + " open tasks in the tracker.");
+    if (bn.length) out.push("Weak conversion: " + bn.map((c) => esc(c.name)).join(", ") + ". See Campaigns tab.");
     return out;
   }
 
   function drawChart(id, cfg) {
     if (charts[id]) charts[id].destroy();
-    cfg.options = Object.assign({ responsive: true, animation: false }, cfg.options || {});
+    cfg.options = Object.assign({ responsive: true, maintainAspectRatio: false, animation: false }, cfg.options || {});
     charts[id] = new Chart($(id), cfg);
   }
 
@@ -239,7 +252,7 @@
       "<th class='num'>₹ / identified</th><th class='num'>₹ / registration</th><th class='num'>₹ / attendee</th><th>Bottleneck</th><th>Notes</th><th></th></tr>";
     for (const c of r.campaigns) {
       h += "<tr><td><b>" + esc(c.name) + "</b><div class='small muted'>" + esc(c.channel) + (c.simulated ? " (new, simulated)" : "") + "</div></td>" +
-        "<td><span class='pill " + c.health + "'>" + c.recommendation + "</span><div class='small muted'>" + (c.healthValue != null ? inr(c.healthValue) + " " + c.healthMetric.replace("cost ", "") : "") + "</div></td>" +
+        "<td><span class='pill " + c.health + "'>" + c.recommendation + "</span><div class='small muted'>" + (c.healthValue != null ? inr(c.healthValue) + (c.healthMetric === "cost per attendee" ? " / attendee" : " / reg.") : "") + "</div></td>" +
         "<td><input data-c='" + c.id + "' data-f='owner' value='" + esc(c.owner) + "'></td>" +
         "<td><select data-c='" + c.id + "' data-f='status'>" + statuses.map((s) => "<option" + (s === c.status ? " selected" : "") + ">" + s + "</option>").join("") + "</select></td>" +
         "<td><input class='num' type='number' data-c='" + c.id + "' data-f='budget' value='" + c.budget + "'></td>" +

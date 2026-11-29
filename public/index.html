@@ -11,18 +11,17 @@
 <header class="top">
   <div class="brand">
     <div class="logo">CF</div>
-    <div>
-      <div class="title">CampusFest Growth Center</div>
-      <div class="sub">Attendee growth: dashboard, campaign manager and AI analyst</div>
-    </div>
+    <div class="title">CampusFest Growth Center</div>
   </div>
   <div class="asof">
-    <label for="asof">Data as of</label>
+    <span class="muted small">Data as of</span>
     <input type="date" id="asof">
-    <button class="chip" data-date="2025-03-01">1 Mar</button>
-    <button class="chip" data-date="2025-03-31">31 Mar</button>
-    <button class="chip" data-date="2025-04-11">Day before event</button>
-    <button class="chip" data-date="2025-04-20">Final</button>
+    <div class="seg">
+      <button class="chip" data-date="2025-03-01">1 Mar</button>
+      <button class="chip" data-date="2025-03-31">31 Mar</button>
+      <button class="chip" data-date="2025-04-11">Pre-event</button>
+      <button class="chip" data-date="2025-04-20">Final</button>
+    </div>
   </div>
 </header>
 
@@ -38,28 +37,27 @@
 
     <!-- OVERVIEW -->
     <section id="tab-overview" class="tab active">
-      <div id="targetLine" class="muted small"></div>
+      <div class="legend"><span><i style="background:#16a34a"></i>On target</span><span><i style="background:#eab308"></i>Close to target</span><span><i style="background:#dc2626"></i>Way off target</span><span><i style="background:#1b2a41;border-radius:1px;width:2px;height:11px"></i>Where we should be by now</span></div>
       <div class="kpis" id="kpis"></div>
-      <div class="grid2">
+      <div class="grid-main">
         <div class="card">
-          <h3>Funnel</h3>
-          <canvas id="funnelChart" height="220"></canvas>
+          <div class="card-head"><h3>Progress vs target pace</h3><span class="muted small" id="targetLine"></span></div>
+          <div class="chartbox tall"><canvas id="trendChart"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3 id="costTitle">Cost per result, by campaign</h3></div>
+          <div class="chartbox tall"><canvas id="costChart"></canvas></div>
+        </div>
+      </div>
+      <div class="grid-low">
+        <div class="card">
+          <div class="card-head"><h3>Funnel</h3></div>
+          <div class="chartbox"><canvas id="funnelChart"></canvas></div>
           <div id="funnelNote" class="muted small"></div>
         </div>
         <div class="card">
-          <h3>Progress over time vs target pace</h3>
-          <canvas id="trendChart" height="220"></canvas>
-          <div class="muted small">Pace line = straight line from 15 Jan to event day (assumption).</div>
-        </div>
-      </div>
-      <div class="grid2">
-        <div class="card">
-          <h3>What needs attention</h3>
+          <div class="card-head"><h3>What needs attention</h3></div>
           <ul id="insights" class="insights"></ul>
-        </div>
-        <div class="card">
-          <h3>Cost per result, by campaign</h3>
-          <canvas id="costChart" height="220"></canvas>
         </div>
       </div>
     </section>
@@ -167,6 +165,7 @@
   </main>
 
   <!-- CHAT -->
+  <button id="chatToggle" class="chat-toggle" aria-label="Open AI analyst"><span class="arrow">‹</span><span class="lbl">AI Analyst</span></button>
   <aside class="chat" id="chat">
     <div class="chat-head">
       <div>
